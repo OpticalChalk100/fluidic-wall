@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ideas & Showcases (Discussions)
+    url: https://github.com/OpticalChalk100/pulse-wall/discussions
+    about: Ask questions, share your setup screenshots, or discuss ideas
+  - name: PulseIsland Companion
+    url: https://github.com/OpticalChalk100/pulse-island
+    about: Looking for the matching top Dynamic Island companion?

@@ -1,0 +1,57 @@
+name: Bug Report
+description: Report a crash, visual glitch, fullscreen issue, or unexpected behavior in PulseWall
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for testing PulseWall! Please include the details below so we can reproduce and fix the issue quickly.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug or unexpected behavior.
+      placeholder: e.g., Dock didn't hide in fullscreen YouTube on Edge, or high CPU when switching wallpapers...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we trigger this?
+      placeholder: |
+        1. Install via Setup or Portable ZIP
+        2. Select shader / video wallpaper...
+        3. Observe...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PulseWall Version
+      placeholder: v1.0.0 (Installer / Portable)
+    validations:
+      required: true
+  - type: input
+    id: os-gpu
+    attributes:
+      label: Windows Version, Resolution & GPU
+      placeholder: e.g., Windows 11 24H2, 1920x1080 @ 125% DPI, Intel Iris Xe / RTX 3060
+    validations:
+      required: true
+  - type: dropdown
+    id: wallpaper-mode
+    attributes:
+      label: Active Wallpaper Mode
+      options:
+        - Built-in GPU Shader
+        - Video Wallpaper (MP4/MKV/WEBM)
+        - Static Image or GIF
+        - Custom .hlsl Shader
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or Logs (Optional)
+      description: You can attach a screenshot or %LOCALAPPDATA%\PulseWall\config.dat.
