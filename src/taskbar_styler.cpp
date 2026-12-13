@@ -2518,18 +2518,26 @@ void TaskbarStyler::UpdateState(bool fullscreenCovered, bool pausedAnim) {
     }
 }
 
-bool TaskbarStyler::NeedsAnimation() const {
+bool TaskbarStyler::NeedsFastAnimation() const {
     if (!settings_.dockEnabled || hiddenByFullscreen_) return false;
     if (ghostPeek_ || ghostBlend_ > 0.005f || peekHovered_ || peekHoverAnim_ > 0.005f) return true;
     if (previewOpen_ || !pendingPreviewKey_.empty()) return true;
     if (isDragging_ || mouseInside_) return true;
     const TaskbarStyleInfo info = GetStyleInfo(settings_.taskbarStyle);
     if (info.liquidGlass && (audioBlend_ > 0.005f || uiBeat_ > 0.01f)) return true;
+    if (std::fabs(songBlend_ - ((info.liquidGlass && cachedMediaPlaying_ && hasSongPalette_) ? 1.0f : 0.0f)) > 0.008f) return true;
     if (std::fabs(screenBlend_ - screenTargetBlend_) > 0.008f || screenColorDirty_) return true;
     for (const auto& it : items_) {
         if (it.hoverAnim > 0.01f) return true;
         if (it.curMain >= 0.0f && std::fabs(it.curMain - it.targetMain) > 0.35f) return true;
     }
+    return false;
+}
+
+bool TaskbarStyler::NeedsAnimation() const {
+    if (NeedsFastAnimation()) return true;
+    if (!settings_.dockEnabled || hiddenByFullscreen_) return false;
+    const TaskbarStyleInfo info = GetStyleInfo(settings_.taskbarStyle);
     if (info.liquidGlass) return true;
     if (!animPaused_ && info.animated) return true;
     return false;
@@ -4116,7 +4124,11 @@ void TaskbarStyler::RenderDock(float animSec) {
     SetWindowPos(hwnd_, HWND_TOPMOST, winX_, winY_, winW_, winH_,
                  SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
 
-    std::vector<pulse_uia::ElementDesc> uiaItems;
+    if (items_.size() != lastUiaItemCount_ || lastUiaSync_.time_since_epoch().count() == 0 ||
+        std::chrono::duration_cast<std::chrono::milliseconds>(nowTp - lastUiaSync_).count() >= 250) {
+        lastUiaSync_ = nowTp;
+        lastUiaItemCount_ = items_.size();
+        std::vector<pulse_uia::ElementDesc> uiaItems;
     uiaItems.reserve(items_.size() + 1);
     int nextUiaId = 1;
     for (size_t i = 0; i < items_.size(); i++) {
@@ -4180,6 +4192,7 @@ void TaskbarStyler::RenderDock(float animSec) {
         uiaRoot.height = static_cast<double>((u.bottom - u.top) * dpi_);
     }
     uia_.UpdateSnapshot(uiaRoot, std::move(uiaItems));
+    }
 }
 
 void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {

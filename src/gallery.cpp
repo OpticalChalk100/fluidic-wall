@@ -29,7 +29,7 @@ constexpr float SIDEBAR_W = 224.0f;
 constexpr float TOPBAR_H = 66.0f;
 constexpr float QUICKBAR_H = 38.0f;
 constexpr float FOOTER_H = 54.0f;
-constexpr size_t MAX_THUMB_CACHE = 84;
+constexpr size_t MAX_THUMB_CACHE = 48;
 }
 
 GalleryWindow::GalleryWindow(WallpaperStore& store, ApplyLocalCb onApply, SettingsChangedCb onSettings,
@@ -616,12 +616,7 @@ void GalleryWindow::TickAnimations() {
         }
     }
 
-    bool pendingThumbs = false;
-    {
-        std::lock_guard<std::mutex> lk(thumbMu_);
-        pendingThumbs = !thumbPending_.empty();
-    }
-    if (busyDownloading_ || storeLoading_ || pendingThumbs || tab_ == 3) needMore = true;
+    if (tab_ == 3) needMore = true;
 
     Paint();
     if (!needMore && animTimerOn_) {
@@ -683,9 +678,20 @@ void GalleryWindow::Paint() {
             return nullptr;
         ComPtr<IWICBitmapFrameDecode> fr;
         if (FAILED(dec->GetFrame(0, fr.Put()))) return nullptr;
+        UINT ow = 0, oh = 0;
+        fr->GetSize(&ow, &oh);
+        ComPtr<IWICBitmapSource> src = fr.Get();
+        if (ow > 384 && oh > 0) {
+            UINT nh = std::max(1U, static_cast<UINT>(std::lround(static_cast<double>(oh) * (384.0 / static_cast<double>(ow)))));
+            ComPtr<IWICBitmapScaler> scaler;
+            if (SUCCEEDED(wic_->CreateBitmapScaler(scaler.Put())) &&
+                SUCCEEDED(scaler->Initialize(fr.Get(), 384, nh, WICBitmapInterpolationModeFant))) {
+                src = scaler.Get();
+            }
+        }
         ComPtr<IWICFormatConverter> conv;
         if (FAILED(wic_->CreateFormatConverter(conv.Put()))) return nullptr;
-        if (FAILED(conv->Initialize(fr.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+        if (FAILED(conv->Initialize(src.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
             return nullptr;
         ComPtr<ID2D1Bitmap> bmp;
         if (FAILED(rt_->CreateBitmapFromWicBitmap(conv.Get(), nullptr, bmp.Put()))) return nullptr;

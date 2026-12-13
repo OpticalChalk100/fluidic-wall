@@ -92,6 +92,7 @@ public:
     void UpdateState(bool fullscreenCovered, bool pausedAnim);
     void RenderTick();
     bool NeedsAnimation() const;
+    bool NeedsFastAnimation() const;
 
 private:
     struct PreviewCard {
@@ -230,6 +231,8 @@ private:
     std::chrono::steady_clock::time_point lastRenderTime_{};
     std::chrono::steady_clock::time_point lastItemScan_{};
     std::chrono::steady_clock::time_point lastSysPoll_{};
+    std::chrono::steady_clock::time_point lastUiaSync_{};
+    size_t lastUiaItemCount_ = 0;
 
     NetKind netKind_ = NetKind::Offline;
     int wifiSignal_ = 0;

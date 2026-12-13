@@ -396,7 +396,7 @@ void PulseWallApp::SetFastTimer(bool enable) {
             timerPeriodActive_ = true;
         }
         if (!fastTimer_ && hwnd_) {
-            SetTimer(hwnd_, TIMER_FRAME, 8, nullptr); // 120 Hz supersampled pacing for silky Liquid Glass waves
+            SetTimer(hwnd_, TIMER_FRAME, 16, nullptr); // 60 Hz frame pacing
             fastTimer_ = true;
         }
     } else {
@@ -413,10 +413,10 @@ void PulseWallApp::SetFastTimer(bool enable) {
 
 void PulseWallApp::OnTick() {
     tickCount_++;
-    if (taskbar_.NeedsAnimation()) {
+    if (taskbar_.NeedsFastAnimation() || (taskbar_.NeedsAnimation() && (tickCount_ % 5 == 0))) {
         taskbar_.RenderTick();
     }
-    if (!(settings_.paused || autoPausedByFs_) && (tickCount_ % 2 == 0)) {
+    if (!(settings_.paused || autoPausedByFs_)) {
         renderer_.RenderTick();
     }
 }
