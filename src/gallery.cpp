@@ -680,10 +680,10 @@ void GalleryWindow::Paint() {
         if (FAILED(dec->GetFrame(0, fr.Put()))) return nullptr;
         UINT ow = 0, oh = 0;
         fr->GetSize(&ow, &oh);
-        ComPtr<IWICBitmapSource> src = fr.Get();
+        ComPtr<IWICBitmapScaler> scaler;
+        IWICBitmapSource* src = fr.Get();
         if (ow > 384 && oh > 0) {
             UINT nh = std::max(1U, static_cast<UINT>(std::lround(static_cast<double>(oh) * (384.0 / static_cast<double>(ow)))));
-            ComPtr<IWICBitmapScaler> scaler;
             if (SUCCEEDED(wic_->CreateBitmapScaler(scaler.Put())) &&
                 SUCCEEDED(scaler->Initialize(fr.Get(), 384, nh, WICBitmapInterpolationModeFant))) {
                 src = scaler.Get();
@@ -691,7 +691,7 @@ void GalleryWindow::Paint() {
         }
         ComPtr<IWICFormatConverter> conv;
         if (FAILED(wic_->CreateFormatConverter(conv.Put()))) return nullptr;
-        if (FAILED(conv->Initialize(src.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+        if (FAILED(conv->Initialize(src, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
             return nullptr;
         ComPtr<ID2D1Bitmap> bmp;
         if (FAILED(rt_->CreateBitmapFromWicBitmap(conv.Get(), nullptr, bmp.Put()))) return nullptr;
