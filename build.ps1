@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
-$clang = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW*" -Recurse -Filter clang++.exe | Select-Object -First 1).FullName
-if (-not $clang) { throw "clang++.exe not found" }
+$clang = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW*" -Recurse -Filter clang++.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+if (-not $clang) { $clang = (Get-Command clang++.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+if (-not $clang) { throw "clang++.exe (LLVM-MinGW UCRT) not found" }
 
 $clangDir = Split-Path $clang -Parent
 $windres = Get-ChildItem $clangDir -Filter "x86_64*windres*.exe" | Select-Object -First 1
