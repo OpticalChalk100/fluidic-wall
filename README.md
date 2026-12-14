@@ -66,6 +66,7 @@ FluidicDock replaces or enhances the stock Windows taskbar with modular glass is
 Pair **FluidicWall** with [**FluidicIsland**](https://github.com/OpticalChalk100/fluidic-island) for a synchronized Windows 11 desktop experience—or download both together in **`FluidicSuite-v1.0.0-win64.zip`**:
 - Both share live wallpaper & album-art colors 1:1 in real time.
 - Both coordinate fullscreen detection cleanly so games and fullscreen videos stay completely unobstructed.
+- Pairs seamlessly with FluidicIsland's 8-tab desktop controls, local Whisper voice commands, and Windows media HUD.
 
 ---
 
