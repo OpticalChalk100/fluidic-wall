@@ -163,25 +163,42 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         R"(
 cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; };
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
-    float2 p = uv * float2(iAspect, 1.0) * 4.0;
+    float2 q = uv * float2(iAspect, 1.0) * 3.1;
+    float t = iTime * 0.36;
     float beat = saturate(iAccentB.a);
-    float t = iTime * (0.45 + beat * 0.22);
-    float c = 0.0;
-    for (int i = 1; i <= 4; i++) {
+
+    float2 w = q;
+    float caustSum = 0.0;
+    for (int i = 0; i < 4; i++) {
         float fi = (float)i;
-        p += float2(sin(t*0.6 + p.y*fi), cos(t*0.5 + p.x*fi)) * 0.32;
-        c += 0.08 / max(0.04, abs(sin(p.x + t) + cos(p.y - t)));
+        w = w * 1.18 + float2(
+            cos(t * 0.65 - w.y * 1.1 + fi * 1.9) + sin(t * 0.52 + w.x * 0.9),
+            sin(t * 0.58 + w.x * 1.1 - fi * 1.4) + cos(t * 0.46 - w.y * 0.9)
+        ) * 0.52;
+        float ridge = abs(sin(w.x * 1.45 + t * 0.42 + fi) + cos(w.y * 1.45 - t * 0.36 - fi * 0.7));
+        caustSum += pow(saturate(1.0 - ridge * 0.68), 5.5) * (0.42 - fi * 0.06);
     }
+
     float3 prim = lerp(float3(0.16, 0.76, 0.96), iAccentA.rgb, saturate(iAccentA.a));
     float3 sec  = lerp(float3(0.10, 0.92, 0.74), iAccentB.rgb, saturate(iAccentA.a));
-    float3 deepBot = lerp(float3(0.01, 0.03, 0.06), sec * 0.16, 0.65);
-    float3 deepTop = lerp(float3(0.02, 0.05, 0.09), prim * 0.38, 0.75);
-    float3 deep = lerp(deepBot, deepTop, 1.0 - uv.y);
-    float causticMask = saturate(c * (0.24 + beat * 0.09));
-    float3 caustCol = lerp(prim, sec, 0.45 + 0.45 * sin(uv.x * 3.1 + t * 0.4));
-    float3 caust = caustCol * causticMask;
-    float ray = exp(-length((uv - float2(iMouseX, 0.0))*float2(iAspect,1.0))*2.2) * (0.22 + beat * 0.10);
-    return float4(deep + caust + lerp(prim, float3(1.0, 1.0, 1.0), 0.25) * ray, 1.0);
+
+    // Rich dark midnight-ocean base so icons, island, and dock stay sharp and legible
+    float3 abyssBot = lerp(float3(0.01, 0.025, 0.055), sec * 0.075, 0.70);
+    float3 abyssTop = lerp(float3(0.015, 0.05, 0.10),  prim * 0.165, 0.75);
+    float3 deep = lerp(abyssBot, abyssTop, pow(saturate(1.0 - uv.y), 1.35));
+
+    // Delicate shimmering caustic filaments (no center smudge, no beat time-jump)
+    float caustic = saturate(caustSum);
+    float colorWave = 0.5 + 0.5 * sin(uv.x * 3.0 - uv.y * 2.1 + t * 0.4);
+    float3 caustHue = lerp(prim, sec, colorWave);
+    float3 caust = lerp(caustHue, float3(0.95, 0.98, 1.0), caustic * 0.35) * caustic * (0.52 + beat * 0.22);
+
+    // Soft underwater surface glow toward pointer X
+    float rayDist = length((uv - float2(iMouseX, 0.0)) * float2(iAspect, 1.0));
+    float ray = exp(-rayDist * 2.5) * (0.14 + beat * 0.06);
+    float3 rayCol = lerp(prim, float3(1.0, 1.0, 1.0), 0.25) * ray;
+
+    return float4(saturate(deep + caust + rayCol), 1.0);
 }
 )"
     },
