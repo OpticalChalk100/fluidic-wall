@@ -117,7 +117,7 @@ bool PulseWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
             settings_.taskbarOpacity = s.taskbarOpacity;
             settings_.taskbarGlow = s.taskbarGlow;
             renderer_.SetMuted(settings_.muteAudio);
-            SyncAutostart(settings_.launchAtLogin);
+            SyncAutostart(settings_.launchAtLogin, true);
             {
                 D2D1_COLOR_F wpA{}, wpB{};
                 ResolveWallpaperPalette(wpA, wpB);
@@ -333,20 +333,155 @@ void PulseWallApp::ApplyLocalWallpaper(const LocalWallpaper& item) {
     SetFastTimer(true);
 }
 
-void PulseWallApp::SyncAutostart(bool enable) {
-    HKEY hk = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &hk) == ERROR_SUCCESS) {
-        if (enable) {
-            wchar_t exe[MAX_PATH] = {};
-            GetModuleFileNameW(nullptr, exe, MAX_PATH);
-            std::wstring val = std::wstring(L"\"") + exe + L"\" --minimized";
-            RegSetValueExW(hk, L"PulseWall", 0, REG_SZ, reinterpret_cast<const BYTE*>(val.c_str()),
-                           static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
-        } else {
-            RegDeleteValueW(hk, L"PulseWall");
+void PulseWallApp::SyncAutostart(bool enable, bool force) {
+    bool legacyRemoved = false;
+    HKEY hkRun = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                      0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hkRun) == ERROR_SUCCESS) {
+        if (RegQueryValueExW(hkRun, L"PulseWall", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+            RegDeleteValueW(hkRun, L"PulseWall");
+            legacyRemoved = true;
         }
-        RegCloseKey(hk);
+        RegCloseKey(hkRun);
     }
+
+    if (enable) {
+        HKEY hkSer = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+                            0, nullptr, 0, KEY_SET_VALUE, nullptr, &hkSer, nullptr) == ERROR_SUCCESS) {
+            DWORD zero = 0;
+            RegSetValueExW(hkSer, L"StartupDelayInMSec", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&zero), sizeof(zero));
+            RegSetValueExW(hkSer, L"WaitForIdleState", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&zero), sizeof(zero));
+            RegCloseKey(hkSer);
+        }
+    }
+
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring exeStr(exe);
+    std::wstring markerVal = exeStr + L"|--minimized";
+
+    std::wstring existingMarker;
+    {
+        HKEY hkState = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\PulseWall", 0, KEY_QUERY_VALUE, &hkState) == ERROR_SUCCESS) {
+            wchar_t buf[MAX_PATH * 2] = {};
+            DWORD cb = sizeof(buf);
+            if (RegQueryValueExW(hkState, L"TaskAutostartCmd", nullptr, nullptr,
+                                 reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS) {
+                existingMarker = buf;
+            }
+            RegCloseKey(hkState);
+        }
+    }
+
+    if (!force && !legacyRemoved && enable && existingMarker == markerVal) {
+        return;
+    }
+
+    struct AutostartJob {
+        bool enable;
+        std::wstring exe;
+        std::wstring marker;
+    };
+    auto* job = new AutostartJob{enable, exeStr, markerVal};
+    QueueUserWorkItem([](LPVOID p) -> DWORD {
+        std::unique_ptr<AutostartJob> j(static_cast<AutostartJob*>(p));
+        auto xmlEscape = [](const std::wstring& s) {
+            std::wstring out;
+            out.reserve(s.size() + 8);
+            for (wchar_t c : s) {
+                if (c == L'&') out += L"&amp;";
+                else if (c == L'<') out += L"&lt;";
+                else if (c == L'>') out += L"&gt;";
+                else if (c == L'"') out += L"&quot;";
+                else if (c == L'\'') out += L"&apos;";
+                else out += c;
+            }
+            return out;
+        };
+        auto runHidden = [](std::wstring cmdLine) -> DWORD {
+            STARTUPINFOW si{};
+            si.cb = sizeof(si);
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            PROCESS_INFORMATION pi{};
+            if (!CreateProcessW(nullptr, cmdLine.data(), nullptr, nullptr, FALSE,
+                                CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                return 1;
+            }
+            WaitForSingleObject(pi.hProcess, 8000);
+            DWORD code = 1;
+            GetExitCodeProcess(pi.hProcess, &code);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return code;
+        };
+
+        if (j->enable) {
+            wchar_t dom[256] = {}, usr[256] = {}, tmpDir[MAX_PATH] = {};
+            DWORD nd = GetEnvironmentVariableW(L"USERDOMAIN", dom, 256);
+            DWORD nu = GetEnvironmentVariableW(L"USERNAME", usr, 256);
+            std::wstring userId = (nd > 0 && nu > 0) ? (std::wstring(dom, nd) + L"\\" + std::wstring(usr, nu))
+                                                     : std::wstring(usr, nu);
+            if (!GetTempPathW(MAX_PATH, tmpDir)) wcscpy_s(tmpDir, L".\\");
+            std::wstring xmlPath = std::wstring(tmpDir) + L"PulseWall_autostart.xml";
+
+            std::wstring escUser = xmlEscape(userId);
+            std::wstring escExe = xmlEscape(j->exe);
+            std::wstring xml =
+                L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+                L"<Task version=\"1.3\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
+                L"  <RegistrationInfo><Description>Launch PulseWall at Windows sign-in</Description></RegistrationInfo>\r\n"
+                L"  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + escUser + L"</UserId></LogonTrigger></Triggers>\r\n"
+                L"  <Principals><Principal id=\"Author\"><UserId>" + escUser + L"</UserId>"
+                L"<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n"
+                L"  <Settings>\r\n"
+                L"    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n"
+                L"    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n"
+                L"    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n"
+                L"    <AllowHardTerminate>false</AllowHardTerminate>\r\n"
+                L"    <StartWhenAvailable>true</StartWhenAvailable>\r\n"
+                L"    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n"
+                L"    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n"
+                L"    <Enabled>true</Enabled>\r\n"
+                L"    <Hidden>false</Hidden>\r\n"
+                L"    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n"
+                L"    <Priority>4</Priority>\r\n"
+                L"  </Settings>\r\n"
+                L"  <Actions Context=\"Author\"><Exec><Command>" + escExe + L"</Command><Arguments>--minimized</Arguments></Exec></Actions>\r\n"
+                L"</Task>\r\n";
+
+            HANDLE hf = CreateFileW(xmlPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (hf != INVALID_HANDLE_VALUE) {
+                DWORD wr = 0;
+                uint16_t bom = 0xFEFF;
+                WriteFile(hf, &bom, sizeof(bom), &wr, nullptr);
+                WriteFile(hf, xml.data(), static_cast<DWORD>(xml.size() * sizeof(wchar_t)), &wr, nullptr);
+                CloseHandle(hf);
+                DWORD rc = runHidden(L"schtasks.exe /Create /TN \"PulseWall\" /XML \"" + xmlPath + L"\" /F");
+                DeleteFileW(xmlPath.c_str());
+                if (rc == 0) {
+                    HKEY hkState = nullptr;
+                    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\PulseWall", 0, nullptr, 0,
+                                        KEY_SET_VALUE, nullptr, &hkState, nullptr) == ERROR_SUCCESS) {
+                        RegSetValueExW(hkState, L"TaskAutostartCmd", 0, REG_SZ,
+                                       reinterpret_cast<const BYTE*>(j->marker.c_str()),
+                                       static_cast<DWORD>((j->marker.size() + 1) * sizeof(wchar_t)));
+                        RegCloseKey(hkState);
+                    }
+                }
+            }
+        } else {
+            runHidden(L"schtasks.exe /Delete /TN \"PulseWall\" /F");
+            HKEY hkState = nullptr;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\PulseWall", 0, KEY_SET_VALUE, &hkState) == ERROR_SUCCESS) {
+                RegDeleteValueW(hkState, L"TaskAutostartCmd");
+                RegCloseKey(hkState);
+            }
+        }
+        return 0;
+    }, job, WT_EXECUTEDEFAULT);
 }
 
 void PulseWallApp::InitTray() {
@@ -422,6 +557,9 @@ void PulseWallApp::OnTick() {
 }
 
 void PulseWallApp::OnCheckState() {
+    if (hwnd_ && !GetParent(hwnd_)) {
+        host_.AttachBehindIcons(hwnd_);
+    }
     std::wstring reason;
     bool fs = host_.ShouldPauseWallpaper(hwnd_, settings_.pauseRule, &reason);
 
@@ -544,7 +682,7 @@ LRESULT PulseWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     break;
                 case CMD_AUTOSTART:
                     settings_.launchAtLogin = !settings_.launchAtLogin;
-                    SyncAutostart(settings_.launchAtLogin);
+                    SyncAutostart(settings_.launchAtLogin, true);
                     SaveConfig();
                     if (gallery_) gallery_->UpdateSettingsSnapshot(settings_, autoPausedByFs_, autoPauseReason_);
                     break;

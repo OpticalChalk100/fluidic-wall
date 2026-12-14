@@ -52,3 +52,10 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}\assets"
+
+[UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /TN ""PulseWall"" /F"; Flags: runhidden
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "PulseWall"; Flags: deletevalue uninsdeletevalue
+Root: HKCU; Subkey: "Software\PulseWall"; Flags: uninsdeletekey

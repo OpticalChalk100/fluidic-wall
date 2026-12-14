@@ -23,7 +23,7 @@ private:
     void ApplyWallpaperSettings();
     void ResolveWallpaperPalette(D2D1_COLOR_F& outPrimary, D2D1_COLOR_F& outSecondary);
     void ApplyLocalWallpaper(const LocalWallpaper& item);
-    void SyncAutostart(bool enable);
+    void SyncAutostart(bool enable, bool force = false);
     void InitTray();
     void RemoveTray();
     void ShowTrayMenu();
