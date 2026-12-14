@@ -715,38 +715,64 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
         std::min(1.0f, adaptiveAccent.g * 0.65f + 0.28f),
         std::min(1.0f, adaptiveAccent.b * 0.65f + 0.35f), 1.0f
     };
+    D2D1_COLOR_F waveA = accA;
+    D2D1_COLOR_F waveB = accB;
 
     if (styleIdx == 11) {
         bgL = {adaptiveAccent.r * 0.42f, adaptiveAccent.g * 0.42f, adaptiveAccent.b * 0.46f, 0.86f};
         bgR = {secCol.r * 0.28f, secCol.g * 0.30f, secCol.b * 0.34f, 0.86f};
         accA = {adaptiveAccent.r, adaptiveAccent.g, adaptiveAccent.b, 0.98f};
         accB = {secCol.r, secCol.g, secCol.b, 0.95f};
+        waveA = accA;
+        waveB = accB;
     } else if (info.liquidGlass) {
-        // Luminous tinted Liquid Glass matching PulseIsland
-        D2D1_COLOR_F baseGlassL{0.055f, 0.075f, 0.115f, 0.68f};
-        D2D1_COLOR_F baseGlassR{0.035f, 0.050f, 0.085f, 0.68f};
-        D2D1_COLOR_F deepTop{adaptiveAccent.r * 0.50f, adaptiveAccent.g * 0.50f, adaptiveAccent.b * 0.54f, 0.74f};
-        D2D1_COLOR_F deepBot{secCol.r * 0.32f, secCol.g * 0.32f, secCol.b * 0.36f, 0.74f};
+        // Deeper tinted Liquid Glass well so glowing waves always have strong contrast
+        D2D1_COLOR_F baseGlassL{0.035f, 0.048f, 0.080f, 0.72f};
+        D2D1_COLOR_F baseGlassR{0.025f, 0.036f, 0.062f, 0.72f};
+        D2D1_COLOR_F deepTop{adaptiveAccent.r * 0.34f, adaptiveAccent.g * 0.34f, adaptiveAccent.b * 0.38f, 0.76f};
+        D2D1_COLOR_F deepBot{secCol.r * 0.22f, secCol.g * 0.22f, secCol.b * 0.26f, 0.76f};
 
         auto liftAccent = [](D2D1_COLOR_F c) {
             float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
-            if (lum < 0.56f) {
-                float lift = std::clamp((0.58f - lum) * 0.85f, 0.18f, 0.48f);
-                return LerpColorF(c, {1.0f, 1.0f, 1.0f, 1.0f}, lift);
+            float mx = std::max({c.r, c.g, c.b});
+            if (mx > 0.04f && lum < 0.64f) {
+                float k = std::min(1.85f, 0.68f / std::max(0.22f, lum));
+                c.r = std::min(1.0f, c.r * k);
+                c.g = std::min(1.0f, c.g * k);
+                c.b = std::min(1.0f, c.b * k);
+            }
+            lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+            if (lum < 0.54f) {
+                float lift = std::clamp((0.58f - lum) * 0.85f, 0.18f, 0.52f);
+                c = LerpColorF(c, {1.0f, 1.0f, 1.0f, 1.0f}, lift);
             }
             return c;
         };
         D2D1_COLOR_F rimA = liftAccent(adaptiveAccent);
         D2D1_COLOR_F rimB = liftAccent(secCol);
+        // Ensure wave layers never collapse into a single flat tint when primary & secondary match closely
+        float colorDist = std::fabs(rimA.r - rimB.r) + std::fabs(rimA.g - rimB.g) + std::fabs(rimA.b - rimB.b);
+        if (colorDist < 0.36f) {
+            rimB = {
+                std::min(1.0f, rimA.g * 0.45f + 0.48f),
+                std::min(1.0f, rimA.b * 0.55f + 0.42f),
+                std::min(1.0f, rimA.r * 0.40f + 0.58f),
+                1.0f
+            };
+        }
         float flowShift = 0.5f + 0.5f * std::sin(animSec * 1.35f);
         D2D1_COLOR_F flowBgL = LerpColorF(deepTop, deepBot, flowShift * 0.55f);
         D2D1_COLOR_F flowBgR = LerpColorF(deepBot, deepTop, flowShift * 0.55f);
-        bgL = LerpColorF(baseGlassL, flowBgL, 0.82f);
-        bgR = LerpColorF(baseGlassR, flowBgR, 0.82f);
-        accA = LerpColorF(LerpColorF(rimA, rimB, flowShift * 0.45f), {0.95f, 0.98f, 1.0f, 1.0f}, 0.16f);
-        accB = LerpColorF(LerpColorF(rimB, rimA, flowShift * 0.45f), {0.95f, 0.98f, 1.0f, 1.0f}, 0.16f);
-        accA.a = 0.94f;
-        accB.a = 0.90f;
+        bgL = LerpColorF(baseGlassL, flowBgL, 0.76f);
+        bgR = LerpColorF(baseGlassR, flowBgR, 0.76f);
+        accA = LerpColorF(LerpColorF(rimA, rimB, flowShift * 0.30f), {0.96f, 0.98f, 1.0f, 1.0f}, 0.18f);
+        accB = LerpColorF(LerpColorF(rimB, rimA, flowShift * 0.30f), {0.96f, 0.98f, 1.0f, 1.0f}, 0.18f);
+        accA.a = 0.96f;
+        accB.a = 0.92f;
+        waveA = LerpColorF(rimA, {1.0f, 1.0f, 1.0f, 1.0f}, 0.14f);
+        waveB = LerpColorF(rimB, {0.94f, 0.98f, 1.0f, 1.0f}, 0.22f);
+        waveA.a = 1.0f;
+        waveB.a = 1.0f;
     }
 
     if (styleIdx == 4) {
@@ -880,10 +906,11 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                 fSink->Close();
                 cSink->Close();
 
-                float effFill = fillAlpha + activeMix * avgEnergy * 0.14f;
-                float effCrest = crestAlpha + activeMix * avgEnergy * 0.12f;
-                D2D1_COLOR_F cA = {colL.r, colL.g, colL.b, std::clamp(effFill * opacityMul, 0.02f, 0.52f)};
-                D2D1_COLOR_F cB = {colR.r, colR.g, colR.b, std::clamp(effFill * 0.88f * opacityMul, 0.02f, 0.48f)};
+                float effFill = fillAlpha + activeMix * avgEnergy * 0.16f;
+                float effCrest = crestAlpha + activeMix * avgEnergy * 0.18f;
+                float scaledOp = std::max(0.68f, opacityMul);
+                D2D1_COLOR_F cA = {colL.r, colL.g, colL.b, std::clamp(effFill * scaledOp, 0.10f, 0.62f)};
+                D2D1_COLOR_F cB = {colR.r, colR.g, colR.b, std::clamp(effFill * 0.90f * scaledOp, 0.08f, 0.58f)};
                 D2D1_GRADIENT_STOP wStops[2] = {{0.0f, cA}, {1.0f, cB}};
                 ComPtr<ID2D1GradientStopCollection> wSc;
                 if (SUCCEEDED(rt->CreateGradientStopCollection(wStops, 2, wSc.Put()))) {
@@ -895,20 +922,26 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     }
                 }
                 if (effCrest > 0.01f) {
-                    brush->SetColor(D2D1::ColorF(0.95f, 0.98f, 1.0f, std::clamp(effCrest * opacityMul, 0.02f, 0.68f)));
-                    rt->DrawGeometry(waveCrest.Get(), brush, 1.0f);
+                    D2D1_COLOR_F midCol = LerpColorF(colL, colR, 0.5f);
+                    brush->SetColor(D2D1::ColorF(midCol.r, midCol.g, midCol.b, std::clamp(effCrest * 0.58f * scaledOp, 0.12f, 0.56f)));
+                    rt->DrawGeometry(waveCrest.Get(), brush, 2.6f);
+                    D2D1_COLOR_F hiCol = LerpColorF(midCol, {0.98f, 0.99f, 1.0f, 1.0f}, 0.58f);
+                    brush->SetColor(D2D1::ColorF(hiCol.r, hiCol.g, hiCol.b, std::clamp(effCrest * scaledOp, 0.22f, 0.88f)));
+                    rt->DrawGeometry(waveCrest.Get(), brush, 1.35f);
                 }
             };
 
             // Audio-reactive pulse: boost wave amplitude on beat
-            float beatPulse = 1.0f + std::clamp(specBeat * 0.8f, 0.0f, 0.6f);
+            float beatPulse = 1.0f + std::clamp(specBeat * 0.85f, 0.0f, 0.65f);
 
-            // Waves already use liveAccA/liveAccB (song-cover matched colors)
-            drawWaveRibbon(0.56f, 0.14f * beatPulse, 2.4f, 1.85f, 0.0f, false, 0.62f, accA, accB, 0.22f, 0.24f);
-            drawWaveRibbon(0.46f, 0.12f * beatPulse, 3.2f, -1.45f, 1.7f, true, 0.52f, accB, accA, 0.14f, 0.15f);
+            // Vivid dual-tone overlapping fluid waves with luminous glow crests
+            drawWaveRibbon(0.56f, 0.16f * beatPulse, 2.4f, 1.85f, 0.0f, false, 0.62f, waveA, waveB, 0.36f, 0.54f);
+            drawWaveRibbon(0.45f, 0.14f * beatPulse, 3.2f, -1.45f, 1.7f, true, 0.52f, waveB, waveA, 0.26f, 0.42f);
 
-            // Third wave — finer detail layer for added richness between the two main waves
-            drawWaveRibbon(0.50f, 0.11f * beatPulse, 5.5f, 2.6f, 3.2f, false, 0.50f, accA, accB, 0.10f, 0.12f);
+            // Third wave — finer shimmering foreground ripple between the two main waves
+            drawWaveRibbon(0.51f, 0.12f * beatPulse, 5.2f, 2.5f, 3.2f, false, 0.50f,
+                           LerpColorF(waveA, {1.0f, 1.0f, 1.0f, 1.0f}, 0.28f),
+                           LerpColorF(waveB, {1.0f, 1.0f, 1.0f, 1.0f}, 0.28f), 0.18f, 0.34f);
 
             // Wave reflection — mirrored fade below waves on the dock surface like water
             if (d2d && spanW > 8.0f && spanH > 8.0f) {
@@ -954,9 +987,9 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     reflSink->EndFigure(D2D1_FIGURE_END_CLOSED);
                     reflSink->Close();
 
-                    float reflAlpha = 0.12f * activeMix * opacityMul;
-                    D2D1_COLOR_F rA = {accA.r, accA.g, accA.b, std::clamp(reflAlpha, 0.0f, 0.30f)};
-                    D2D1_COLOR_F rB = {accB.r, accB.g, accB.b, 0.0f};
+                    float reflAlpha = 0.20f * activeMix * opacityMul;
+                    D2D1_COLOR_F rA = {waveA.r, waveA.g, waveA.b, std::clamp(reflAlpha, 0.0f, 0.36f)};
+                    D2D1_COLOR_F rB = {waveB.r, waveB.g, waveB.b, 0.0f};
                     D2D1_GRADIENT_STOP wStops[2] = {{0.0f, rA}, {1.0f, rB}};
                     ComPtr<ID2D1GradientStopCollection> wSc;
                     if (SUCCEEDED(rt->CreateGradientStopCollection(wStops, 2, wSc.Put()))) {
@@ -1049,9 +1082,9 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
         }
 
         // Glass specular top sheen
-        D2D1_RECT_F sheenRect{rect.left + 2.0f, rect.top + 1.0f, rect.right - 2.0f, rect.top + (rect.bottom - rect.top) * (info.liquidGlass ? 0.50f : 0.45f)};
+        D2D1_RECT_F sheenRect{rect.left + 2.0f, rect.top + 1.0f, rect.right - 2.0f, rect.top + (rect.bottom - rect.top) * (info.liquidGlass ? 0.44f : 0.45f)};
         D2D1_GRADIENT_STOP shStops[2] = {
-            {0.0f, D2D1::ColorF(1, 1, 1, (info.liquidGlass ? 0.22f : 0.11f) * opacityMul)},
+            {0.0f, D2D1::ColorF(1, 1, 1, (info.liquidGlass ? 0.13f : 0.11f) * opacityMul)},
             {1.0f, D2D1::ColorF(1, 1, 1, 0.0f)}
         };
         ComPtr<ID2D1GradientStopCollection> shSc;
