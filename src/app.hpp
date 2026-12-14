@@ -6,10 +6,10 @@
 #include "gallery.hpp"
 #include "taskbar_styler.hpp"
 
-class PulseWallApp {
+class FluidicWallApp {
 public:
-    PulseWallApp();
-    ~PulseWallApp();
+    FluidicWallApp();
+    ~FluidicWallApp();
 
     bool Init(HINSTANCE hInst, bool openGalleryAtStart);
     int Run();

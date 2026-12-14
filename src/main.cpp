@@ -1,10 +1,10 @@
 #include "app.hpp"
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
-    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\PulseWallSingleInstance");
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\FluidicWallSingleInstance");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         // If already running, bring up Gallery window if user clicked exe again
-        HWND existing = FindWindowW(L"PulseWallDesktopHostWnd", L"PulseWall");
+        HWND existing = FindWindowW(L"FluidicWallDesktopHostWnd", L"FluidicWall");
         if (existing) PostMessageW(existing, WM_COMMAND, 3001, 0);
         CloseHandle(mutex);
         return 0;
@@ -16,7 +16,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     }
 
     HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    PulseWallApp app;
+    FluidicWallApp app;
     int code = 0;
     if (app.Init(hInst, openGallery)) {
         code = app.Run();

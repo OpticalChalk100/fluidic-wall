@@ -59,7 +59,7 @@ bool HttpGetToBuffer(const std::wstring& url, std::string& outBody) {
     uc.dwUrlPathLength = 2048;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
 
-    HINTERNET ses = WinHttpOpen(L"PulseWall/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    HINTERNET ses = WinHttpOpen(L"FluidicWall/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
     if (!ses) return false;
     WinHttpSetTimeouts(ses, 5000, 5000, 8000, 15000);
     HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0);
@@ -104,7 +104,7 @@ bool HttpDownloadFile(const std::wstring& url, const std::wstring& destPath, Wal
     uc.dwUrlPathLength = 2048;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
 
-    HINTERNET ses = WinHttpOpen(L"PulseWall/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    HINTERNET ses = WinHttpOpen(L"FluidicWall/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
     if (!ses) return false;
     WinHttpSetTimeouts(ses, 5000, 5000, 8000, 15000);
     HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0);

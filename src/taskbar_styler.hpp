@@ -83,7 +83,7 @@ public:
     static void SetNativeTaskView(bool show);
     static bool IsTranslucentTbRunning();
 
-    bool Init(HINSTANCE hInst, std::function<void()> onOpenPulseWall = nullptr,
+    bool Init(HINSTANCE hInst, std::function<void()> onOpenFluidicWall = nullptr,
               std::function<void(int)> onPositionChanged = nullptr);
     void Shutdown();
 
@@ -154,7 +154,7 @@ private:
 
     HINSTANCE hInst_ = nullptr;
     HWND hwnd_ = nullptr;
-    std::function<void()> onOpenPulseWall_;
+    std::function<void()> onOpenFluidicWall_;
     std::function<void(int)> onPositionChanged_;
     WallSettings settings_{};
     D2D1_COLOR_F adaptiveAccent_{0.22f, 0.78f, 0.98f, 1.0f};
@@ -282,7 +282,7 @@ private:
     HICON previewAppIcon_ = nullptr;
     D2D1_RECT_F previewAnchorDip_{};
     RECT previewWinRect_{};
-    pulse_uia::UiaHost uia_;
+    fluidic_uia::UiaHost uia_;
     bool previewOpen_ = false;
     bool previewMouseInside_ = false;
     int previewHoverCard_ = -1;

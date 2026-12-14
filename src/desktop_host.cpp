@@ -182,9 +182,9 @@ bool DesktopHost::ShouldPauseWallpaper(HWND wallpaperHwnd, int pauseRule, std::w
         GetClassNameW(h, cls, 128);
         if (_wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0 ||
             _wcsicmp(cls, L"Shell_TrayWnd") == 0 || _wcsicmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
-            _wcsicmp(cls, L"SHELLDLL_DefView") == 0 || _wcsicmp(cls, L"PulseIslandStageWnd") == 0 ||
-            _wcsicmp(cls, L"PulseWallDockWnd") == 0 || _wcsicmp(cls, L"PulseWallPreviewWnd") == 0 ||
-            _wcsicmp(cls, L"PulseWallQuickWnd") == 0 ||
+            _wcsicmp(cls, L"SHELLDLL_DefView") == 0 || _wcsicmp(cls, L"FluidicIslandStageWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicWallDockWnd") == 0 || _wcsicmp(cls, L"FluidicWallPreviewWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicWallQuickWnd") == 0 ||
             _wcsicmp(cls, L"Windows.UI.Core.CoreWindow") == 0 || _wcsicmp(cls, L"NotifyIconOverflowWindow") == 0 ||
             _wcsicmp(cls, L"TopLevelWindowForOverflowXamlIsland") == 0 || _wcsicmp(cls, L"Xaml_WindowedPopupClass") == 0) {
             return TRUE;

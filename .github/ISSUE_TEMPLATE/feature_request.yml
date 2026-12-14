@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest a new shader, dock style, hotkey, or improvement for PulseWall
+description: Suggest a new shader, dock style, hotkey, or improvement for FluidicWall
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -7,7 +7,7 @@ body:
     id: idea
     attributes:
       label: Describe your idea
-      description: What would you like PulseWall or PulseDock to do?
+      description: What would you like FluidicWall or FluidicDock to do?
     validations:
       required: true
   - type: textarea

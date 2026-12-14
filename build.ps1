@@ -9,7 +9,7 @@ if (-not $windres) { $windres = Get-ChildItem $clangDir -Filter "llvm-windres.ex
 if (-not $windres) { throw "x86_64/llvm-windres not found in $clangDir" }
 
 New-Item -ItemType Directory -Path "$PSScriptRoot\build" -Force | Out-Null
-$out = "$PSScriptRoot\build\PulseWall.exe"
+$out = "$PSScriptRoot\build\FluidicWall.exe"
 $resObj = "$PSScriptRoot\build\app.res.o"
 
 & $windres.FullName "-F" "pe-x86-64" "--include-dir=$PSScriptRoot\src" "--include-dir=$PSScriptRoot\assets" -i "$PSScriptRoot\src\app.rc" -o $resObj -O coff

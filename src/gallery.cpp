@@ -84,7 +84,7 @@ void GalleryWindow::Open(HINSTANCE hInst, const WallSettings& currentSettings) {
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProcStatic;
     wc.hInstance = hInst;
-    wc.lpszClassName = L"PulseWallGalleryWnd";
+    wc.lpszClassName = L"FluidicWallGalleryWnd";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(101));
     wc.hIconSm = wc.hIcon;
@@ -97,7 +97,7 @@ void GalleryWindow::Open(HINSTANCE hInst, const WallSettings& currentSettings) {
     int initW = std::min(1120, waW - 40);
     int initH = std::min(720, waH - 40);
     hwnd_ = CreateWindowExW(
-        0, wc.lpszClassName, L"PulseWall — Wallpaper Engine & Store",
+        0, wc.lpszClassName, L"FluidicWall — Wallpaper Engine & Store",
         WS_OVERLAPPEDWINDOW,
         wa.left + (waW - initW) / 2, wa.top + (waH - initH) / 2, initW, initH,
         nullptr, nullptr, hInst, this);
@@ -767,7 +767,7 @@ void GalleryWindow::Paint() {
     brush_->SetColor(mint);
     rt_->FillEllipse(D2D1::Ellipse({42, 24}, 3.2f, 3.2f), brush_.Get());
     drawTxt(L"~", fmtBrand_, {18, 22, 50, 48}, cyan);
-    drawTxt(L"PulseWall", fmtBrand_, {62, 14, 212, 37}, D2D1::ColorF(1, 1, 1, 0.98f));
+    drawTxt(L"FluidicWall", fmtBrand_, {62, 14, 212, 37}, D2D1::ColorF(1, 1, 1, 0.98f));
     drawTxt(L"DX11 Engine  ·  v2.0", fmtSmall_, {62, 36, 212, 52}, D2D1::ColorF(cyan.r, cyan.g, cyan.b, 0.72f));
 
     // Sliding active tab indicator in sidebar
@@ -941,7 +941,7 @@ void GalleryWindow::Paint() {
         D2D1_RECT_F badgeR{mainR - 260, 18, mainR, 46};
         fillRR(badgeR, 14.0f, settings_.dockEnabled ? D2D1::ColorF(mint.r, mint.g, mint.b, 0.16f) : D2D1::ColorF(cyan.r, cyan.g, cyan.b, 0.14f));
         strokeRR(badgeR, 14.0f, settings_.dockEnabled ? D2D1::ColorF(mint.r, mint.g, mint.b, 0.55f) : D2D1::ColorF(cyan.r, cyan.g, cyan.b, 0.45f), 1.0f);
-        drawTxt(settings_.dockEnabled ? L"● Interactive PulseDock ACTIVE" : L"Mode: Windows Stock Taskbar",
+        drawTxt(settings_.dockEnabled ? L"● Interactive FluidicDock ACTIVE" : L"Mode: Windows Stock Taskbar",
                 fmtMicro_, badgeR, settings_.dockEnabled ? mint : cyan);
     } else {
         drawTxt(L"Settings & Performance", fmtTitle_, {mainL, 14, mainR - 50, 48}, D2D1::ColorF(1, 1, 1, 0.98f));
@@ -972,7 +972,7 @@ void GalleryWindow::Paint() {
             drawTxt(sub, fmtSmall_, {r.left + 14, r.top + 30, r.right - 14, r.bottom - 6}, sel ? colTone : D2D1::ColorF(1, 1, 1, 0.55f));
             addCtrlHit(r, HitKind::DockEnableMode, val);
         };
-        drawModeBtn(0, L"Custom Interactive Dock (PulseDock)", L"True shapes, split islands, Top/Left/Right edges & auto-hides Windows bar", settings_.dockEnabled, 1, mint);
+        drawModeBtn(0, L"Custom Interactive Dock (FluidicDock)", L"True shapes, split islands, Top/Left/Right edges & auto-hides Windows bar", settings_.dockEnabled, 1, mint);
         drawModeBtn(1, L"Windows Stock Taskbar", L"Uses native Windows 11 taskbar with Left/Center align & Search controls below", !settings_.dockEnabled, 0, cyan);
         cy += 64.0f;
 
@@ -1220,7 +1220,7 @@ void GalleryWindow::Paint() {
         drawSwitchTile(0, L"Video Wallpaper Sound", settings_.muteAudio ? L"Muted (Recommended)" : L"Audio Enabled", switchMuteAnim_, mint, HitKind::ToggleMute);
         drawSwitchTile(1, L"Allow NSFW Wallpapers", settings_.allowNsfw ? L"Enabled (NSFW category visible)" : L"Hidden (Adult allowed, NSFW hidden)", switchNsfwAnim_, crimson, HitKind::ToggleNsfw);
         drawSwitchTile(2, L"Run at Windows Startup", settings_.launchAtLogin ? L"Enabled (Starts minimized behind icons)" : L"Disabled", switchAutoAnim_, cyan, HitKind::ToggleAutostart);
-        drawSwitchTile(3, L"Wallpaper Library Folder", L"%LOCALAPPDATA%\\PulseWall\\Library", 1.0f, cyan, HitKind::OpenLibFolder, false);
+        drawSwitchTile(3, L"Wallpaper Library Folder", L"%LOCALAPPDATA%\\FluidicWall\\Library", 1.0f, cyan, HitKind::OpenLibFolder, false);
 
         y += 164.0f;
         D2D1_RECT_F diag{mainL, y, mainR, y + 40};
@@ -1763,7 +1763,7 @@ LRESULT GalleryWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             break;
                         case HitKind::DockEnableMode:
                             settings_.dockEnabled = (it->val != 0);
-                            ShowToast(settings_.dockEnabled ? L"Interactive PulseDock Enabled (Stock bar auto-hidden)" : L"Switched back to Windows Stock Taskbar");
+                            ShowToast(settings_.dockEnabled ? L"Interactive FluidicDock Enabled (Stock bar auto-hidden)" : L"Switched back to Windows Stock Taskbar");
                             if (onSettings_) onSettings_(settings_);
                             break;
                         case HitKind::DockPosition:

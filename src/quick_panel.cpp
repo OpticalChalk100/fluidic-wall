@@ -251,7 +251,7 @@ bool QuickPanel::Init(HINSTANCE hInst,
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProcStatic;
     wc.hInstance = hInst_;
-    wc.lpszClassName = L"PulseWallQuickWnd";
+    wc.lpszClassName = L"FluidicWallQuickWnd";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassExW(&wc);
 

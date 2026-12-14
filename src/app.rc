@@ -1,7 +1,7 @@
-101 ICON "../assets/pulsewall.ico"
+101 ICON "../assets/fluidicwall.ico"
 
 //
-// Version info for PulseWall.exe
+// Version info for FluidicWall.exe
 //
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 1,0,0,1
@@ -20,13 +20,13 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "CompanyName", "PulseWall"
-            VALUE "FileDescription", "PulseWall - Lightweight Native C++ Live Wallpaper Engine"
+            VALUE "CompanyName", "FluidicWall"
+            VALUE "FileDescription", "FluidicWall - Lightweight Native C++ Live Wallpaper Engine"
             VALUE "FileVersion", "1.0.0.1"
-            VALUE "InternalName", "PulseWall"
-            VALUE "LegalCopyright", "Copyright (C) 2026 PulseWall"
-            VALUE "OriginalFilename", "PulseWall.exe"
-            VALUE "ProductName", "PulseWall Live Wallpaper Engine"
+            VALUE "InternalName", "FluidicWall"
+            VALUE "LegalCopyright", "Copyright (C) 2026 FluidicWall"
+            VALUE "OriginalFilename", "FluidicWall.exe"
+            VALUE "ProductName", "FluidicWall Live Wallpaper Engine"
             VALUE "ProductVersion", "1.0.0.1"
         END
     END

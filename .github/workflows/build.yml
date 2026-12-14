@@ -24,12 +24,12 @@ jobs:
           $bin = (Get-ChildItem "$env:RUNNER_TEMP\llvm-mingw" -Directory | Select-Object -First 1).FullName + "\bin"
           Add-Content -Path $env:GITHUB_PATH -Value $bin
 
-      - name: Compile PulseWall.exe
+      - name: Compile FluidicWall.exe
         shell: powershell
         run: .\build.ps1
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PulseWall-win64
-          path: build/PulseWall.exe
+          name: FluidicWall-win64
+          path: build/FluidicWall.exe

@@ -1,11 +1,11 @@
 name: Bug Report
-description: Report a crash, visual glitch, fullscreen issue, or unexpected behavior in PulseWall
+description: Report a crash, visual glitch, fullscreen issue, or unexpected behavior in FluidicWall
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for testing PulseWall! Please include the details below so we can reproduce and fix the issue quickly.
+      value: Thanks for testing FluidicWall! Please include the details below so we can reproduce and fix the issue quickly.
   - type: textarea
     id: what-happened
     attributes:
@@ -28,7 +28,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: PulseWall Version
+      label: FluidicWall Version
       placeholder: v1.0.0 (Installer / Portable)
     validations:
       required: true
@@ -54,4 +54,4 @@ body:
     id: extra
     attributes:
       label: Screenshots or Logs (Optional)
-      description: You can attach a screenshot or %LOCALAPPDATA%\PulseWall\config.dat.
+      description: You can attach a screenshot or %LOCALAPPDATA%\FluidicWall\config.dat.

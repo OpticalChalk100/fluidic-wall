@@ -1227,10 +1227,10 @@ void TaskbarStyler::DrawStylePreview(ID2D1RenderTarget* rt, ID2D1Factory* d2d, I
     }
 }
 
-bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenPulseWall,
+bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenFluidicWall,
                          std::function<void(int)> onPositionChanged) {
     hInst_ = hInst;
-    onOpenPulseWall_ = std::move(onOpenPulseWall);
+    onOpenFluidicWall_ = std::move(onOpenFluidicWall);
     onPositionChanged_ = std::move(onPositionChanged);
     startTime_ = std::chrono::steady_clock::now();
 
@@ -1284,27 +1284,27 @@ bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenPulseWall,
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProcStatic;
     wc.hInstance = hInst_;
-    wc.lpszClassName = L"PulseWallDockWnd";
+    wc.lpszClassName = L"FluidicWallDockWnd";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassExW(&wc);
 
     hwnd_ = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
-        wc.lpszClassName, L"PulseWallDock",
+        wc.lpszClassName, L"FluidicWallDock",
         WS_POPUP,
         0, 0, 1, 1,
         nullptr, nullptr, hInst_, this);
     if (hwnd_) {
         RegisterHotKey(hwnd_, HOTKEY_DOCK_PEEK, MOD_ALT | MOD_NOREPEAT, VK_OEM_3);
         RegisterHotKey(hwnd_, HOTKEY_DOCK_FLIP, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_OEM_3);
-        uia_.Init(hwnd_, L"PulseWall Dock", L"PulseWallDock", UIA_ToolBarControlTypeId, WM_APP + 211);
+        uia_.Init(hwnd_, L"FluidicWall Dock", L"FluidicWallDock", UIA_ToolBarControlTypeId, WM_APP + 211);
     }
 
     WNDCLASSEXW pwc{};
     pwc.cbSize = sizeof(pwc);
     pwc.lpfnWndProc = PreviewWndProcStatic;
     pwc.hInstance = hInst_;
-    pwc.lpszClassName = L"PulseWallPreviewWnd";
+    pwc.lpszClassName = L"FluidicWallPreviewWnd";
     pwc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassExW(&pwc);
 
@@ -1323,7 +1323,7 @@ bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenPulseWall,
         DwmSetWindowAttribute(previewHwnd_, kDwmBorderColor, &borderCol, sizeof(borderCol));
     }
 
-    quickPanel_.Init(hInst_, onOpenPulseWall_, [this]() {
+    quickPanel_.Init(hInst_, onOpenFluidicWall_, [this]() {
         PollSystemStatus(true);
         if (hwnd_ && settings_.dockEnabled && !hiddenByFullscreen_) {
             float sec = std::chrono::duration<float>(std::chrono::steady_clock::now() - startTime_).count();
@@ -2393,7 +2393,7 @@ void TaskbarStyler::PublishLiveThemeState(D2D1_COLOR_F liveA, D2D1_COLOR_F liveB
 
     wchar_t appData[MAX_PATH] = {};
     if (!GetEnvironmentVariableW(L"LOCALAPPDATA", appData, MAX_PATH)) return;
-    std::wstring dir = std::wstring(appData) + L"\\PulseWall";
+    std::wstring dir = std::wstring(appData) + L"\\FluidicWall";
     CreateDirectoryW(dir.c_str(), nullptr);
     std::wstring outPath = dir + L"\\live_theme.dat";
     std::ofstream out(WideToUtf8(outPath), std::ios::binary | std::ios::trunc);
@@ -2414,8 +2414,8 @@ void TaskbarStyler::SampleScreenPalette() {
     GetClassNameW(fg, cls, 64);
     if (_wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0 ||
         _wcsicmp(cls, L"SHELLDLL_DefView") == 0 || _wcsicmp(cls, L"Shell_TrayWnd") == 0 ||
-        _wcsicmp(cls, L"PulseWallDockWnd") == 0 || _wcsicmp(cls, L"PulseWallPreviewWnd") == 0 ||
-        _wcsicmp(cls, L"PulseWallQuickWnd") == 0) {
+        _wcsicmp(cls, L"FluidicWallDockWnd") == 0 || _wcsicmp(cls, L"FluidicWallPreviewWnd") == 0 ||
+        _wcsicmp(cls, L"FluidicWallQuickWnd") == 0) {
         screenTargetBlend_ = 0.0f;
         return;
     }
@@ -3372,9 +3372,9 @@ void TaskbarStyler::RebuildDockItems() {
         GetClassNameW(h, cls, 128);
         if (_wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0 ||
             _wcsicmp(cls, L"Shell_TrayWnd") == 0 || _wcsicmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
-            _wcsicmp(cls, L"PulseIslandStageWnd") == 0 || _wcsicmp(cls, L"PulseWallDockWnd") == 0 ||
-            _wcsicmp(cls, L"PulseWallPreviewWnd") == 0 || _wcsicmp(cls, L"PulseWallQuickWnd") == 0 ||
-            _wcsicmp(cls, L"PulseWallDesktopHostWnd") == 0 || _wcsicmp(cls, L"PulseWallTaskbarStyleWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicIslandStageWnd") == 0 || _wcsicmp(cls, L"FluidicWallDockWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicWallPreviewWnd") == 0 || _wcsicmp(cls, L"FluidicWallQuickWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicWallDesktopHostWnd") == 0 || _wcsicmp(cls, L"FluidicWallTaskbarStyleWnd") == 0 ||
             _wcsicmp(cls, L"Windows.UI.Core.CoreWindow") == 0) {
             return TRUE;
         }
@@ -4189,13 +4189,13 @@ void TaskbarStyler::RenderDock(float animSec) {
         std::chrono::duration_cast<std::chrono::milliseconds>(nowTp - lastUiaSync_).count() >= 250) {
         lastUiaSync_ = nowTp;
         lastUiaItemCount_ = items_.size();
-        std::vector<pulse_uia::ElementDesc> uiaItems;
+        std::vector<fluidic_uia::ElementDesc> uiaItems;
     uiaItems.reserve(items_.size() + 1);
     int nextUiaId = 1;
     for (size_t i = 0; i < items_.size(); i++) {
         const auto& it = items_[i];
         if (it.hitRect.right <= it.hitRect.left || it.hitRect.bottom <= it.hitRect.top) continue;
-        pulse_uia::ElementDesc d;
+        fluidic_uia::ElementDesc d;
         d.runtimeId = nextUiaId++;
         if (it.kind == DockItem::Kind::Start) {
             d.name = L"Start";
@@ -4223,7 +4223,7 @@ void TaskbarStyler::RenderDock(float animSec) {
         uiaItems.push_back(std::move(d));
     }
     if (peekRect_.right > peekRect_.left && peekRect_.bottom > peekRect_.top) {
-        pulse_uia::ElementDesc pd;
+        fluidic_uia::ElementDesc pd;
         pd.runtimeId = nextUiaId++;
         pd.name = L"Ghost Peek";
         pd.automationId = L"DockGhostPeek";
@@ -4350,7 +4350,7 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
                 else if (cmd == CMD_DOCK_NET) ShellExecuteW(hwnd_, L"open", L"ms-settings:network", nullptr, nullptr, SW_SHOWNORMAL);
                 else if (cmd == CMD_DOCK_POWER) ShellExecuteW(hwnd_, L"open", L"ms-settings:powersleep", nullptr, nullptr, SW_SHOWNORMAL);
                 else if (cmd == CMD_DOCK_DATETIME) ShellExecuteW(hwnd_, L"open", L"ms-settings:dateandtime", nullptr, nullptr, SW_SHOWNORMAL);
-                else if (cmd == CMD_DOCK_CUSTOMIZE && onOpenPulseWall_) onOpenPulseWall_();
+                else if (cmd == CMD_DOCK_CUSTOMIZE && onOpenFluidicWall_) onOpenFluidicWall_();
             }
             return;
         }
@@ -4475,7 +4475,7 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
                 SetForegroundWindow(hwnd_);
                 UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
                 DestroyMenu(m);
-                if (cmd == CMD_DOCK_CUSTOMIZE && onOpenPulseWall_) onOpenPulseWall_();
+                if (cmd == CMD_DOCK_CUSTOMIZE && onOpenFluidicWall_) onOpenFluidicWall_();
                 return;
             }
         }
@@ -4502,7 +4502,7 @@ LRESULT TaskbarStyler::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
         case WM_APP + 211: {
-            pulse_uia::ElementDesc d;
+            fluidic_uia::ElementDesc d;
             if (uia_.FindByRuntimeId(static_cast<int>(wp), d)) {
                 if (d.tagA == 1) StartGhostPeek();
                 else OnDockClick(static_cast<int>(std::lround(d.centerDipX)), static_cast<int>(std::lround(d.centerDipY)), false);

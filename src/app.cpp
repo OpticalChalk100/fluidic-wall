@@ -43,8 +43,8 @@ void AdaptiveShaderDualFor(int shaderIndex, D2D1_COLOR_F& outPrim, D2D1_COLOR_F&
 }
 }
 
-PulseWallApp::PulseWallApp() = default;
-PulseWallApp::~PulseWallApp() {
+FluidicWallApp::FluidicWallApp() = default;
+FluidicWallApp::~FluidicWallApp() {
     SetFastTimer(false);
     RemoveTray();
     taskbar_.Shutdown();
@@ -52,7 +52,7 @@ PulseWallApp::~PulseWallApp() {
     renderer_.Shutdown();
 }
 
-bool PulseWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
+bool FluidicWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
     hInst_ = hInst;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     LoadConfig();
@@ -61,7 +61,7 @@ bool PulseWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProcStatic;
     wc.hInstance = hInst_;
-    wc.lpszClassName = L"PulseWallDesktopHostWnd";
+    wc.lpszClassName = L"FluidicWallDesktopHostWnd";
     wc.hIcon = LoadIconW(hInst_, MAKEINTRESOURCEW(101));
     wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
@@ -72,7 +72,7 @@ bool PulseWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
     int h = GetSystemMetrics(SM_CYSCREEN);
     hwnd_ = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-        wc.lpszClassName, L"PulseWall", WS_POPUP,
+        wc.lpszClassName, L"FluidicWall", WS_POPUP,
         0, 0, std::max(1, w), std::max(1, h),
         nullptr, nullptr, hInst_, this);
     if (!hwnd_) return false;
@@ -187,7 +187,7 @@ bool PulseWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
     return true;
 }
 
-void PulseWallApp::LoadConfig() {
+void FluidicWallApp::LoadConfig() {
     std::wstring path = GetWallDataDir() + L"\\config.dat";
     std::ifstream in(WideToUtf8(path), std::ios::binary);
     if (!in.is_open()) return;
@@ -220,7 +220,7 @@ void PulseWallApp::LoadConfig() {
     }
 }
 
-void PulseWallApp::SaveConfig() {
+void FluidicWallApp::SaveConfig() {
     std::wstring path = GetWallDataDir() + L"\\config.dat";
     std::ofstream out(WideToUtf8(path), std::ios::binary | std::ios::trunc);
     if (!out.is_open()) return;
@@ -248,7 +248,7 @@ void PulseWallApp::SaveConfig() {
     out << "dockFollow=" << (settings_.dockFollowVideo ? "1" : "0") << "\n";
 }
 
-void PulseWallApp::ApplyWallpaperSettings() {
+void FluidicWallApp::ApplyWallpaperSettings() {
     bool loaded = false;
     if (settings_.activeKind == WallpaperKind::Video && !settings_.mediaPath.empty()) {
         loaded = renderer_.LoadVideo(settings_.mediaPath, settings_.muteAudio);
@@ -270,7 +270,7 @@ void PulseWallApp::ApplyWallpaperSettings() {
     }
 }
 
-void PulseWallApp::ResolveWallpaperPalette(D2D1_COLOR_F& outPrimary, D2D1_COLOR_F& outSecondary) {
+void FluidicWallApp::ResolveWallpaperPalette(D2D1_COLOR_F& outPrimary, D2D1_COLOR_F& outSecondary) {
     std::wstring key = std::to_wstring(static_cast<int>(settings_.activeKind)) + L"|" +
                        std::to_wstring(settings_.shaderIndex) + L"|" + settings_.mediaPath;
     if (key == cachedPalKey_) {
@@ -321,7 +321,7 @@ void PulseWallApp::ResolveWallpaperPalette(D2D1_COLOR_F& outPrimary, D2D1_COLOR_
 
 // Sample screen colors from the video playback area (exclude dock region)
 // so dock accents follow actual video frame colors when watching videos
-void PulseWallApp::ApplyLocalWallpaper(const LocalWallpaper& item) {
+void FluidicWallApp::ApplyLocalWallpaper(const LocalWallpaper& item) {
     settings_.activeKind = item.kind;
     settings_.shaderIndex = (item.shaderIndex >= 0) ? item.shaderIndex : 0;
     settings_.mediaPath = (item.kind == WallpaperKind::Shader && item.shaderIndex >= 0) ? L"" : item.path;
@@ -333,13 +333,13 @@ void PulseWallApp::ApplyLocalWallpaper(const LocalWallpaper& item) {
     SetFastTimer(true);
 }
 
-void PulseWallApp::SyncAutostart(bool enable, bool force) {
+void FluidicWallApp::SyncAutostart(bool enable, bool force) {
     bool legacyRemoved = false;
     HKEY hkRun = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                       0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hkRun) == ERROR_SUCCESS) {
-        if (RegQueryValueExW(hkRun, L"PulseWall", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
-            RegDeleteValueW(hkRun, L"PulseWall");
+        if (RegQueryValueExW(hkRun, L"FluidicWall", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+            RegDeleteValueW(hkRun, L"FluidicWall");
             legacyRemoved = true;
         }
         RegCloseKey(hkRun);
@@ -364,7 +364,7 @@ void PulseWallApp::SyncAutostart(bool enable, bool force) {
     std::wstring existingMarker;
     {
         HKEY hkState = nullptr;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\PulseWall", 0, KEY_QUERY_VALUE, &hkState) == ERROR_SUCCESS) {
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\FluidicWall", 0, KEY_QUERY_VALUE, &hkState) == ERROR_SUCCESS) {
             wchar_t buf[MAX_PATH * 2] = {};
             DWORD cb = sizeof(buf);
             if (RegQueryValueExW(hkState, L"TaskAutostartCmd", nullptr, nullptr,
@@ -425,14 +425,14 @@ void PulseWallApp::SyncAutostart(bool enable, bool force) {
             std::wstring userId = (nd > 0 && nu > 0) ? (std::wstring(dom, nd) + L"\\" + std::wstring(usr, nu))
                                                      : std::wstring(usr, nu);
             if (!GetTempPathW(MAX_PATH, tmpDir)) wcscpy_s(tmpDir, L".\\");
-            std::wstring xmlPath = std::wstring(tmpDir) + L"PulseWall_autostart.xml";
+            std::wstring xmlPath = std::wstring(tmpDir) + L"FluidicWall_autostart.xml";
 
             std::wstring escUser = xmlEscape(userId);
             std::wstring escExe = xmlEscape(j->exe);
             std::wstring xml =
                 L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
                 L"<Task version=\"1.3\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
-                L"  <RegistrationInfo><Description>Launch PulseWall at Windows sign-in</Description></RegistrationInfo>\r\n"
+                L"  <RegistrationInfo><Description>Launch FluidicWall at Windows sign-in</Description></RegistrationInfo>\r\n"
                 L"  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + escUser + L"</UserId></LogonTrigger></Triggers>\r\n"
                 L"  <Principals><Principal id=\"Author\"><UserId>" + escUser + L"</UserId>"
                 L"<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\r\n"
@@ -459,11 +459,11 @@ void PulseWallApp::SyncAutostart(bool enable, bool force) {
                 WriteFile(hf, &bom, sizeof(bom), &wr, nullptr);
                 WriteFile(hf, xml.data(), static_cast<DWORD>(xml.size() * sizeof(wchar_t)), &wr, nullptr);
                 CloseHandle(hf);
-                DWORD rc = runHidden(L"schtasks.exe /Create /TN \"PulseWall\" /XML \"" + xmlPath + L"\" /F");
+                DWORD rc = runHidden(L"schtasks.exe /Create /TN \"FluidicWall\" /XML \"" + xmlPath + L"\" /F");
                 DeleteFileW(xmlPath.c_str());
                 if (rc == 0) {
                     HKEY hkState = nullptr;
-                    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\PulseWall", 0, nullptr, 0,
+                    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\FluidicWall", 0, nullptr, 0,
                                         KEY_SET_VALUE, nullptr, &hkState, nullptr) == ERROR_SUCCESS) {
                         RegSetValueExW(hkState, L"TaskAutostartCmd", 0, REG_SZ,
                                        reinterpret_cast<const BYTE*>(j->marker.c_str()),
@@ -473,9 +473,9 @@ void PulseWallApp::SyncAutostart(bool enable, bool force) {
                 }
             }
         } else {
-            runHidden(L"schtasks.exe /Delete /TN \"PulseWall\" /F");
+            runHidden(L"schtasks.exe /Delete /TN \"FluidicWall\" /F");
             HKEY hkState = nullptr;
-            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\PulseWall", 0, KEY_SET_VALUE, &hkState) == ERROR_SUCCESS) {
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\FluidicWall", 0, KEY_SET_VALUE, &hkState) == ERROR_SUCCESS) {
                 RegDeleteValueW(hkState, L"TaskAutostartCmd");
                 RegCloseKey(hkState);
             }
@@ -484,25 +484,25 @@ void PulseWallApp::SyncAutostart(bool enable, bool force) {
     }, job, WT_EXECUTEDEFAULT);
 }
 
-void PulseWallApp::InitTray() {
+void FluidicWallApp::InitTray() {
     nid_.cbSize = sizeof(nid_);
     nid_.hWnd = hwnd_;
     nid_.uID = 1;
     nid_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid_.uCallbackMessage = WM_TRAYICON;
     nid_.hIcon = LoadIconW(hInst_, MAKEINTRESOURCEW(101));
-    wcscpy_s(nid_.szTip, L"PulseWall Live Wallpaper Engine");
+    wcscpy_s(nid_.szTip, L"FluidicWall Live Wallpaper Engine");
     trayAdded_ = (Shell_NotifyIconW(NIM_ADD, &nid_) != FALSE);
 }
 
-void PulseWallApp::RemoveTray() {
+void FluidicWallApp::RemoveTray() {
     if (trayAdded_) {
         Shell_NotifyIconW(NIM_DELETE, &nid_);
         trayAdded_ = false;
     }
 }
 
-void PulseWallApp::ShowTrayMenu() {
+void FluidicWallApp::ShowTrayMenu() {
     HMENU m = CreatePopupMenu();
     AppendMenuW(m, MF_STRING, CMD_GALLERY, L"Open Wallpaper Gallery & Store...");
     AppendMenuW(m, MF_STRING, CMD_PAUSE, settings_.paused ? L"Resume Wallpaper" : L"Pause Wallpaper");
@@ -515,7 +515,7 @@ void PulseWallApp::ShowTrayMenu() {
     AppendMenuW(m, MF_STRING | (settings_.pauseRule != 2 ? MF_CHECKED : 0), CMD_FS_PAUSE, pauseLbl);
     AppendMenuW(m, MF_STRING | (settings_.launchAtLogin ? MF_CHECKED : 0), CMD_AUTOSTART, L"Launch at Windows Sign-in");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, CMD_EXIT, L"Exit PulseWall");
+    AppendMenuW(m, MF_STRING, CMD_EXIT, L"Exit FluidicWall");
 
     POINT pt{};
     GetCursorPos(&pt);
@@ -524,7 +524,7 @@ void PulseWallApp::ShowTrayMenu() {
     DestroyMenu(m);
 }
 
-void PulseWallApp::SetFastTimer(bool enable) {
+void FluidicWallApp::SetFastTimer(bool enable) {
     if (enable) {
         if (!timerPeriodActive_) {
             timeBeginPeriod(1);
@@ -546,7 +546,7 @@ void PulseWallApp::SetFastTimer(bool enable) {
     }
 }
 
-void PulseWallApp::OnTick() {
+void FluidicWallApp::OnTick() {
     tickCount_++;
     if (taskbar_.NeedsFastAnimation() || (taskbar_.NeedsAnimation() && (tickCount_ % 5 == 0))) {
         taskbar_.RenderTick();
@@ -556,7 +556,7 @@ void PulseWallApp::OnTick() {
     }
 }
 
-void PulseWallApp::OnCheckState() {
+void FluidicWallApp::OnCheckState() {
     if (hwnd_ && !GetParent(hwnd_)) {
         host_.AttachBehindIcons(hwnd_);
     }
@@ -579,7 +579,7 @@ void PulseWallApp::OnCheckState() {
     SetFastTimer(shouldAnimate);
 }
 
-int PulseWallApp::Run() {
+int FluidicWallApp::Run() {
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0)) {
         TranslateMessage(&msg);
@@ -588,20 +588,20 @@ int PulseWallApp::Run() {
     return static_cast<int>(msg.wParam);
 }
 
-LRESULT CALLBACK PulseWallApp::WndProcStatic(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    PulseWallApp* app = nullptr;
+LRESULT CALLBACK FluidicWallApp::WndProcStatic(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    FluidicWallApp* app = nullptr;
     if (msg == WM_NCCREATE) {
         auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
-        app = static_cast<PulseWallApp*>(cs->lpCreateParams);
+        app = static_cast<FluidicWallApp*>(cs->lpCreateParams);
         app->hwnd_ = hwnd;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
     } else {
-        app = reinterpret_cast<PulseWallApp*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        app = reinterpret_cast<FluidicWallApp*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     }
     return app ? app->WndProc(hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-LRESULT PulseWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+LRESULT FluidicWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == msgTaskbarCreated_ && msgTaskbarCreated_ != 0) {
         host_.AttachBehindIcons(hwnd_);
         {

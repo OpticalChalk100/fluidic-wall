@@ -78,10 +78,10 @@ inline std::wstring GetWallDataDir() {
     wchar_t* appData = nullptr;
     std::wstring dir;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &appData)) && appData) {
-        dir = std::wstring(appData) + L"\\PulseWall";
+        dir = std::wstring(appData) + L"\\FluidicWall";
         CoTaskMemFree(appData);
     } else {
-        dir = L".\\PulseWallData";
+        dir = L".\\FluidicWallData";
     }
     CreateDirectoryW(dir.c_str(), nullptr);
     CreateDirectoryW((dir + L"\\Library").c_str(), nullptr);
@@ -259,7 +259,7 @@ struct WallSettings {
     bool launchAtLogin = true;
     bool allowNsfw = false;
     int targetFps = 60;
-    bool dockEnabled = true;   // true = Interactive PulseDock synced with PulseIsland (toggle off anytime in Gallery)
+    bool dockEnabled = true;   // true = Interactive FluidicDock synced with FluidicIsland (toggle off anytime in Gallery)
     int dockPosition = 0;      // 0=Bottom, 1=Top, 2=Left, 3=Right
     int dockShape = 1;         // 0=Floating Pill, 1=Split Islands, 2=macOS Magnify Dock, 3=Full Bar, 4=Icons Only, 5=Cyber Chamfer
     int dockAlign = 0;         // 0=Center, 1=Left/Start, 2=Spread
