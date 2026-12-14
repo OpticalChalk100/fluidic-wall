@@ -2346,9 +2346,11 @@ void TaskbarStyler::ApplySettings(const WallSettings& settings, D2D1_COLOR_F ada
     else StopMediaMonitor();
 
     // Idle/paused taskbar strictly stays matched to wallpaper
+    const TaskbarStyleInfo stInit = GetStyleInfo(settings_.taskbarStyle);
     bool wantSongInit = ((settings_.taskbarStyle == 11 || settings_.taskbarStyle == 12) && cachedMediaPlaying_ && hasSongPalette_);
-    PublishLiveThemeState(wantSongInit ? songPrimary_ : adaptiveAccent_,
-                          wantSongInit ? songSecondary_ : adaptiveSecondary_, wantSongInit);
+    PublishLiveThemeState(wantSongInit ? songPrimary_   : (settings_.taskbarStyle <= 10 ? stInit.accentA : adaptiveAccent_),
+                          wantSongInit ? songSecondary_ : (settings_.taskbarStyle <= 10 ? stInit.accentB : adaptiveSecondary_),
+                          wantSongInit);
 
     if (!hwnd_) return;
 
@@ -2523,9 +2525,11 @@ void TaskbarStyler::UpdateState(bool fullscreenCovered, bool pausedAnim) {
     bool mediaChanged = SyncMediaCoverState();
     screenTargetBlend_ = 0.0f;
     screenBlend_ = 0.0f;
+    const TaskbarStyleInfo stInfo = GetStyleInfo(settings_.taskbarStyle);
     bool wantSongNow = ((settings_.taskbarStyle == 11 || settings_.taskbarStyle == 12) && cachedMediaPlaying_ && hasSongPalette_);
-    PublishLiveThemeState(wantSongNow ? songPrimary_ : adaptiveAccent_,
-                          wantSongNow ? songSecondary_ : adaptiveSecondary_, wantSongNow);
+    D2D1_COLOR_F pubA = wantSongNow ? songPrimary_   : (settings_.taskbarStyle <= 10 ? stInfo.accentA : adaptiveAccent_);
+    D2D1_COLOR_F pubB = wantSongNow ? songSecondary_ : (settings_.taskbarStyle <= 10 ? stInfo.accentB : adaptiveSecondary_);
+    PublishLiveThemeState(pubA, pubB, wantSongNow);
 
     if (fullscreenCovered != hiddenByFullscreen_) {
         hiddenByFullscreen_ = fullscreenCovered;
@@ -2580,6 +2584,23 @@ bool TaskbarStyler::NeedsAnimation() const {
     if (info.liquidGlass) return true;
     if (!animPaused_ && info.animated) return true;
     return false;
+}
+
+void TaskbarStyler::GetSyncedShaderTheme(D2D1_COLOR_F& outPrim, D2D1_COLOR_F& outSec, float& outBeat, float& outSyncMix) const {
+    const TaskbarStyleInfo info = GetStyleInfo(settings_.taskbarStyle);
+    if (settings_.taskbarStyle <= 10) {
+        outPrim = info.accentA;
+        outSec = info.accentB;
+        outSyncMix = (settings_.taskbarStyle == 0) ? 0.45f : 1.0f;
+    } else {
+        auto lerpC = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t) -> D2D1_COLOR_F {
+            return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f};
+        };
+        outPrim = lerpC(adaptiveAccent_, songPrimary_, songBlend_);
+        outSec  = lerpC(adaptiveSecondary_, songSecondary_, songBlend_);
+        outSyncMix = 1.0f;
+    }
+    outBeat = std::clamp(uiBeat_ * audioBlend_, 0.0f, 1.0f);
 }
 
 void TaskbarStyler::RenderTick() {

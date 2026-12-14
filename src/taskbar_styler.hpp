@@ -93,6 +93,7 @@ public:
     void RenderTick();
     bool NeedsAnimation() const;
     bool NeedsFastAnimation() const;
+    void GetSyncedShaderTheme(D2D1_COLOR_F& outPrim, D2D1_COLOR_F& outSec, float& outBeat, float& outSyncMix) const;
 
 private:
     struct PreviewCard {

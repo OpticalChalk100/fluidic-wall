@@ -552,6 +552,10 @@ void FluidicWallApp::OnTick() {
         taskbar_.RenderTick();
     }
     if (!(settings_.paused || autoPausedByFs_)) {
+        D2D1_COLOR_F syncA{}, syncB{};
+        float syncBeat = 0.0f, syncMix = 0.0f;
+        taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix);
+        renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix);
         renderer_.RenderTick();
     }
 }

@@ -159,22 +159,29 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     },
     {
         L"Deep Ocean",
-        L"Underwater shimmering light caustics",
+        L"Underwater caustics synced with Island & Taskbar",
         R"(
-cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; };
+cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; };
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float2 p = uv * float2(iAspect, 1.0) * 4.0;
-    float t = iTime * 0.45;
+    float beat = saturate(iAccentB.a);
+    float t = iTime * (0.45 + beat * 0.22);
     float c = 0.0;
     for (int i = 1; i <= 4; i++) {
         float fi = (float)i;
         p += float2(sin(t*0.6 + p.y*fi), cos(t*0.5 + p.x*fi)) * 0.32;
         c += 0.08 / max(0.04, abs(sin(p.x + t) + cos(p.y - t)));
     }
-    float3 deep = lerp(float3(0.01, 0.08, 0.16), float3(0.03, 0.22, 0.36), 1.0 - uv.y);
-    float3 caust = float3(0.18, 0.78, 0.92) * saturate(c * 0.24);
-    float ray = exp(-length((uv - float2(iMouseX, 0.0))*float2(iAspect,1.0))*2.2) * 0.22;
-    return float4(deep + caust + float3(0.2, 0.8, 0.9) * ray, 1.0);
+    float3 prim = lerp(float3(0.16, 0.76, 0.96), iAccentA.rgb, saturate(iAccentA.a));
+    float3 sec  = lerp(float3(0.10, 0.92, 0.74), iAccentB.rgb, saturate(iAccentA.a));
+    float3 deepBot = lerp(float3(0.01, 0.03, 0.06), sec * 0.16, 0.65);
+    float3 deepTop = lerp(float3(0.02, 0.05, 0.09), prim * 0.38, 0.75);
+    float3 deep = lerp(deepBot, deepTop, 1.0 - uv.y);
+    float causticMask = saturate(c * (0.24 + beat * 0.09));
+    float3 caustCol = lerp(prim, sec, 0.45 + 0.45 * sin(uv.x * 3.1 + t * 0.4));
+    float3 caust = caustCol * causticMask;
+    float ray = exp(-length((uv - float2(iMouseX, 0.0))*float2(iAspect,1.0))*2.2) * (0.22 + beat * 0.10);
+    return float4(deep + caust + lerp(prim, float3(1.0, 1.0, 1.0), 0.25) * ray, 1.0);
 }
 )"
     },
@@ -263,6 +270,8 @@ struct ShaderCB {
     float iMouseX;
     float iMouseY;
     float iAspect;
+    float iAccentA[4];
+    float iAccentB[4];
 };
 
 } // namespace
@@ -357,7 +366,8 @@ bool VideoShaderRenderer::EnsureShaderThumbnailPng(ID3D11Device* dev, ID3D11Devi
 
     D3D11_BUFFER_DESC cbd{sizeof(ShaderCB), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0};
     ComPtr<ID3D11Buffer> cb;
-    ShaderCB initCb{2.6f, 0.62f, 0.42f, static_cast<float>(tw) / static_cast<float>(th)};
+    ShaderCB initCb{2.6f, 0.62f, 0.42f, static_cast<float>(tw) / static_cast<float>(th),
+                    {0.16f, 0.76f, 0.96f, 0.0f}, {0.10f, 0.92f, 0.74f, 0.0f}};
     D3D11_SUBRESOURCE_DATA initData{&initCb, 0, 0};
     if (FAILED(dev->CreateBuffer(&cbd, &initData, cb.Put()))) return false;
 
@@ -712,6 +722,13 @@ void VideoShaderRenderer::SetPaused(bool pause) {
     }
 }
 
+void VideoShaderRenderer::SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength) {
+    targetA_ = accentA;
+    targetB_ = accentB;
+    targetBeat_ = std::clamp(beatEnergy, 0.0f, 1.0f);
+    targetSync_ = std::clamp(syncStrength, 0.0f, 1.0f);
+}
+
 bool VideoShaderRenderer::RenderTick() {
     if (!device_ || !swapChain_ || !rtv_) return false;
     if (paused_) return false;
@@ -774,6 +791,8 @@ bool VideoShaderRenderer::RenderTick() {
             cb->iMouseX = 0.5f;
             cb->iMouseY = 0.5f;
             cb->iAspect = sAsp / std::max(0.01f, iAsp);
+            cb->iAccentA[0] = curA_.r; cb->iAccentA[1] = curA_.g; cb->iAccentA[2] = curA_.b; cb->iAccentA[3] = curSync_;
+            cb->iAccentB[0] = curB_.r; cb->iAccentB[1] = curB_.g; cb->iAccentB[2] = curB_.b; cb->iAccentB[3] = curBeat_;
             ctx_->Unmap(cbuf_.Get(), 0);
         }
 
@@ -798,6 +817,16 @@ bool VideoShaderRenderer::RenderTick() {
 
     // Shader mode
     if (!ps_ || !vs_ || !cbuf_) return false;
+    auto lerpF = [](float a, float b, float k) { return a + (b - a) * k; };
+    curA_.r = lerpF(curA_.r, targetA_.r, 0.09f);
+    curA_.g = lerpF(curA_.g, targetA_.g, 0.09f);
+    curA_.b = lerpF(curA_.b, targetA_.b, 0.09f);
+    curB_.r = lerpF(curB_.r, targetB_.r, 0.09f);
+    curB_.g = lerpF(curB_.g, targetB_.g, 0.09f);
+    curB_.b = lerpF(curB_.b, targetB_.b, 0.09f);
+    curSync_ = lerpF(curSync_, targetSync_, 0.09f);
+    curBeat_ = lerpF(curBeat_, targetBeat_, 0.22f);
+
     POINT cur{};
     GetCursorPos(&cur);
     D3D11_MAPPED_SUBRESOURCE map{};
@@ -807,6 +836,8 @@ bool VideoShaderRenderer::RenderTick() {
         cb->iMouseX = std::clamp(static_cast<float>(cur.x) / static_cast<float>(width_), 0.0f, 1.0f);
         cb->iMouseY = std::clamp(static_cast<float>(cur.y) / static_cast<float>(height_), 0.0f, 1.0f);
         cb->iAspect = static_cast<float>(width_) / static_cast<float>(height_);
+        cb->iAccentA[0] = curA_.r; cb->iAccentA[1] = curA_.g; cb->iAccentA[2] = curA_.b; cb->iAccentA[3] = curSync_;
+        cb->iAccentB[0] = curB_.r; cb->iAccentB[1] = curB_.g; cb->iAccentB[2] = curB_.b; cb->iAccentB[3] = curBeat_;
         ctx_->Unmap(cbuf_.Get(), 0);
     }
 

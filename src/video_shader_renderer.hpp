@@ -28,6 +28,7 @@ public:
 
     void SetMuted(bool mute);
     void SetPaused(bool pause);
+    void SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength = 1.0f);
     bool IsPaused() const { return paused_; }
     WallpaperKind CurrentKind() const { return kind_; }
 
@@ -59,6 +60,14 @@ private:
     ComPtr<ID3D11Buffer> cbuf_;
     ComPtr<ID3D11SamplerState> sampler_;
     std::chrono::steady_clock::time_point startTime_{};
+    D2D1_COLOR_F targetA_{0.16f, 0.76f, 0.96f, 1.0f};
+    D2D1_COLOR_F targetB_{0.10f, 0.92f, 0.74f, 1.0f};
+    D2D1_COLOR_F curA_{0.16f, 0.76f, 0.96f, 1.0f};
+    D2D1_COLOR_F curB_{0.10f, 0.92f, 0.74f, 1.0f};
+    float targetBeat_ = 0.0f;
+    float curBeat_ = 0.0f;
+    float targetSync_ = 0.0f;
+    float curSync_ = 0.0f;
 
     // Image / GIF pipeline
     struct GifFrame {
