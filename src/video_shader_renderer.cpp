@@ -169,6 +169,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
     float2 w = q;
     float caustSum = 0.0;
+    float haloSum = 0.0;
     for (int i = 0; i < 4; i++) {
         float fi = (float)i;
         w = w * 1.18 + float2(
@@ -176,29 +177,37 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             sin(t * 0.58 + w.x * 1.1 - fi * 1.4) + cos(t * 0.46 - w.y * 0.9)
         ) * 0.52;
         float ridge = abs(sin(w.x * 1.45 + t * 0.42 + fi) + cos(w.y * 1.45 - t * 0.36 - fi * 0.7));
-        caustSum += pow(saturate(1.0 - ridge * 0.68), 5.5) * (0.42 - fi * 0.06);
+        float f = saturate(1.0 - ridge * 0.68);
+        caustSum += pow(f, 5.2) * (0.46 - fi * 0.06);
+        haloSum  += pow(f, 2.1) * (0.20 - fi * 0.03);
     }
 
     float3 prim = lerp(float3(0.16, 0.76, 0.96), iAccentA.rgb, saturate(iAccentA.a));
     float3 sec  = lerp(float3(0.10, 0.92, 0.74), iAccentB.rgb, saturate(iAccentA.a));
 
-    // Rich dark midnight-ocean base so icons, island, and dock stay sharp and legible
-    float3 abyssBot = lerp(float3(0.01, 0.025, 0.055), sec * 0.075, 0.70);
-    float3 abyssTop = lerp(float3(0.015, 0.05, 0.10),  prim * 0.165, 0.75);
+    // Rich dark midnight-ocean base tinted with the synced theme
+    float3 abyssBot = lerp(float3(0.01, 0.025, 0.055), sec * 0.10, 0.75);
+    float3 abyssTop = lerp(float3(0.015, 0.05, 0.10),  prim * 0.22, 0.80);
     float3 deep = lerp(abyssBot, abyssTop, pow(saturate(1.0 - uv.y), 1.35));
 
-    // Delicate shimmering caustic filaments (no center smudge, no beat time-jump)
+    // Luminous full-saturation caustic glow + island-matched color halo
     float caustic = saturate(caustSum);
+    float halo = saturate(haloSum);
     float colorWave = 0.5 + 0.5 * sin(uv.x * 3.0 - uv.y * 2.1 + t * 0.4);
     float3 caustHue = lerp(prim, sec, colorWave);
-    float3 caust = lerp(caustHue, float3(0.95, 0.98, 1.0), caustic * 0.35) * caustic * (0.52 + beat * 0.22);
+    float3 caustCore = lerp(caustHue * 1.45, float3(1.0, 0.99, 0.99), pow(caustic, 6.0) * 0.16);
+    float3 caust = caustCore * caustic * (0.78 + beat * 0.36) + caustHue * halo * (0.40 + beat * 0.20);
 
-    // Soft underwater surface glow toward pointer X
+    // Underwater surface glow toward pointer X
     float rayDist = length((uv - float2(iMouseX, 0.0)) * float2(iAspect, 1.0));
-    float ray = exp(-rayDist * 2.5) * (0.14 + beat * 0.06);
-    float3 rayCol = lerp(prim, float3(1.0, 1.0, 1.0), 0.25) * ray;
+    float ray = exp(-rayDist * 2.3) * (0.22 + beat * 0.10);
+    float3 rayCol = lerp(prim, float3(1.0, 1.0, 1.0), 0.12) * ray;
 
-    return float4(saturate(deep + caust + rayCol), 1.0);
+    // Hue-preserving highlight roll-off (keeps rich crimson/emerald/blue matching the Island!)
+    float3 hdr = deep + caust + rayCol;
+    float mx = max(hdr.r, max(hdr.g, hdr.b));
+    float3 col = (mx > 0.0001) ? (hdr * ((1.0 - exp(-mx * 1.38)) / mx)) : hdr;
+    return float4(saturate(col), 1.0);
 }
 )"
     },
