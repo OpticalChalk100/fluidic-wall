@@ -537,7 +537,7 @@ void FluidicWallApp::SetFastTimer(bool enable) {
             timerPeriodActive_ = false;
         }
         if ((!fastTimer_ || fastTimerBattery_ != wantBat) && hwnd_) {
-            SetTimer(hwnd_, TIMER_FRAME, wantBat ? 33 : 16, nullptr);
+            SetTimer(hwnd_, TIMER_FRAME, wantBat ? 25 : 16, nullptr);
             fastTimer_ = true;
             fastTimerBattery_ = wantBat;
         }
