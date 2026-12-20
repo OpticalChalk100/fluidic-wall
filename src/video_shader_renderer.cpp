@@ -785,7 +785,7 @@ bool VideoShaderRenderer::RenderTick() {
                     }
                     MFARGB black{0, 0, 0, 255};
                     if (SUCCEEDED(video_->engine->TransferVideoFrame(bb.Get(), &srcNorm, &dst, &black))) {
-                        swapChain_->Present(0, 0);
+                        swapChain_->Present(1, 0);
                         return true;
                     }
                 }
@@ -836,7 +836,7 @@ bool VideoShaderRenderer::RenderTick() {
         ID3D11SamplerState* smps[] = {sampler_.Get()};
         ctx_->PSSetSamplers(0, 1, smps);
         ctx_->Draw(3, 0);
-        swapChain_->Present(0, 0);
+        swapChain_->Present(1, 0);
         staticPresented_ = true;
         return true;
     }
@@ -877,6 +877,6 @@ bool VideoShaderRenderer::RenderTick() {
     ID3D11Buffer* cbs[] = {cbuf_.Get()};
     ctx_->PSSetConstantBuffers(0, 1, cbs);
     ctx_->Draw(3, 0);
-    swapChain_->Present(0, 0);
+    swapChain_->Present(1, 0);
     return true;
 }

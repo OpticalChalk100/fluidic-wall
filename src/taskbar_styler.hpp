@@ -200,6 +200,11 @@ private:
     float songBlend_ = 0.0f;
     std::string lastLiveThemeKey_;
     void PublishLiveThemeState(D2D1_COLOR_F liveA, D2D1_COLOR_F liveB, bool songActive);
+    void PublishWaveSyncShared(D2D1_COLOR_F liveA, D2D1_COLOR_F liveB, bool songActive, bool liquidGlass);
+
+    HANDLE waveSyncMap_ = nullptr;
+    void* waveSyncView_ = nullptr;
+    bool posSyncNeeded_ = true;
 
     // Screen/video frame color following (matches dock accent to video playing in browser)
     bool screenPalEnabled_ = false;

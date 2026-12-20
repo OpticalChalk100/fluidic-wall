@@ -48,6 +48,8 @@ private:
     bool autoPausedByFs_ = false;
     std::wstring autoPauseReason_;
     bool fastTimer_ = false;
+    bool fastTimerBattery_ = false;
+    bool onBattery_ = false;
     bool timerPeriodActive_ = false;
     int tickCount_ = 0;
     NOTIFYICONDATAW nid_{};

@@ -526,13 +526,20 @@ void FluidicWallApp::ShowTrayMenu() {
 
 void FluidicWallApp::SetFastTimer(bool enable) {
     if (enable) {
-        if (!timerPeriodActive_) {
-            timeBeginPeriod(1);
-            timerPeriodActive_ = true;
+        bool wantBat = onBattery_;
+        if (!wantBat) {
+            if (!timerPeriodActive_) {
+                timeBeginPeriod(1);
+                timerPeriodActive_ = true;
+            }
+        } else if (timerPeriodActive_) {
+            timeEndPeriod(1);
+            timerPeriodActive_ = false;
         }
-        if (!fastTimer_ && hwnd_) {
-            SetTimer(hwnd_, TIMER_FRAME, 16, nullptr); // 60 Hz frame pacing
+        if ((!fastTimer_ || fastTimerBattery_ != wantBat) && hwnd_) {
+            SetTimer(hwnd_, TIMER_FRAME, wantBat ? 33 : 16, nullptr);
             fastTimer_ = true;
+            fastTimerBattery_ = wantBat;
         }
     } else {
         if (fastTimer_ && hwnd_) {
@@ -548,7 +555,7 @@ void FluidicWallApp::SetFastTimer(bool enable) {
 
 void FluidicWallApp::OnTick() {
     tickCount_++;
-    if (taskbar_.NeedsFastAnimation() || (taskbar_.NeedsAnimation() && (tickCount_ % 5 == 0))) {
+    if (taskbar_.NeedsFastAnimation() || taskbar_.NeedsAnimation()) {
         taskbar_.RenderTick();
     }
     if (!(settings_.paused || autoPausedByFs_)) {
@@ -561,11 +568,17 @@ void FluidicWallApp::OnTick() {
 }
 
 void FluidicWallApp::OnCheckState() {
+    SYSTEM_POWER_STATUS sps{};
+    onBattery_ = (GetSystemPowerStatus(&sps) && sps.ACLineStatus == 0);
     if (hwnd_ && !GetParent(hwnd_)) {
         host_.AttachBehindIcons(hwnd_);
     }
     std::wstring reason;
     bool fs = host_.ShouldPauseWallpaper(hwnd_, settings_.pauseRule, &reason);
+    if (!fs && settings_.autoPauseBattery && onBattery_) {
+        fs = true;
+        reason = L"Battery Saver";
+    }
 
     bool fsOnly = (settings_.pauseRule == 1) ? fs : host_.ShouldPauseWallpaper(hwnd_, 1, nullptr);
     if (fs != autoPausedByFs_ || (fs && reason != autoPauseReason_)) {

@@ -735,15 +735,15 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
         auto liftAccent = [](D2D1_COLOR_F c) {
             float lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
             float mx = std::max({c.r, c.g, c.b});
-            if (mx > 0.04f && lum < 0.64f) {
-                float k = std::min(1.85f, 0.68f / std::max(0.22f, lum));
+            if (mx > 0.04f && lum < 0.56f) {
+                float k = std::min(1.85f, 0.58f / std::max(0.20f, lum));
                 c.r = std::min(1.0f, c.r * k);
                 c.g = std::min(1.0f, c.g * k);
                 c.b = std::min(1.0f, c.b * k);
             }
             lum = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
-            if (lum < 0.54f) {
-                float lift = std::clamp((0.58f - lum) * 0.85f, 0.18f, 0.52f);
+            if (lum < 0.42f) {
+                float lift = std::clamp((0.46f - lum) * 0.45f, 0.06f, 0.18f);
                 c = LerpColorF(c, {1.0f, 1.0f, 1.0f, 1.0f}, lift);
             }
             return c;
@@ -765,12 +765,12 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
         D2D1_COLOR_F flowBgR = LerpColorF(deepBot, deepTop, flowShift * 0.55f);
         bgL = LerpColorF(baseGlassL, flowBgL, 0.76f);
         bgR = LerpColorF(baseGlassR, flowBgR, 0.76f);
-        accA = LerpColorF(LerpColorF(rimA, rimB, flowShift * 0.30f), {0.96f, 0.98f, 1.0f, 1.0f}, 0.18f);
-        accB = LerpColorF(LerpColorF(rimB, rimA, flowShift * 0.30f), {0.96f, 0.98f, 1.0f, 1.0f}, 0.18f);
+        accA = LerpColorF(LerpColorF(rimA, rimB, flowShift * 0.30f), {0.96f, 0.98f, 1.0f, 1.0f}, 0.10f);
+        accB = LerpColorF(LerpColorF(rimB, rimA, flowShift * 0.30f), {0.96f, 0.98f, 1.0f, 1.0f}, 0.10f);
         accA.a = 0.96f;
         accB.a = 0.92f;
-        waveA = LerpColorF(rimA, {1.0f, 1.0f, 1.0f, 1.0f}, 0.14f);
-        waveB = LerpColorF(rimB, {0.94f, 0.98f, 1.0f, 1.0f}, 0.22f);
+        waveA = LerpColorF(rimA, {1.0f, 1.0f, 1.0f, 1.0f}, 0.04f);
+        waveB = LerpColorF(rimB, {0.96f, 0.99f, 1.0f, 1.0f}, 0.06f);
         waveA.a = 1.0f;
         waveB.a = 1.0f;
     }
@@ -877,10 +877,11 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     float coord = calmCoord;
                     if (activeMix > 0.005f) {
                         float sb = sampleSpectrum(t, reverseSpec);
-                        float specRipple = std::sin(t * 6.2831853f * 1.45f + animSec * (speed * 1.05f) + phaseOffset) * (crossLen * (0.025f + 0.055f * sb));
-                        float activeCoord = crossLen * (baseFrac + 0.20f) - sb * (crossLen * specRiseFrac * 0.85f) + specRipple;
+                        float specRipple = std::sin(t * 6.2831853f * 1.45f + animSec * (speed * 1.05f) + phaseOffset) * (crossLen * (0.025f + 0.045f * sb));
+                        float activeCoord = crossLen * (baseFrac + 0.16f) - sb * (crossLen * specRiseFrac * 0.72f) + specRipple;
                         coord = calmCoord + (activeCoord - calmCoord) * activeMix;
                     }
+                    coord = std::clamp(coord, crossLen * 0.12f, crossLen * 0.96f);
 
                     pts[i] = isHoriz ? D2D1_POINT_2F{spanR.left + t * spanW, rect.top + coord}
                                      : D2D1_POINT_2F{rect.left + coord, spanR.top + t * spanH};
@@ -929,25 +930,26 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                 }
                 if (effCrest > 0.01f) {
                     D2D1_COLOR_F midCol = LerpColorF(colL, colR, 0.5f);
-                    brush->SetColor(D2D1::ColorF(midCol.r, midCol.g, midCol.b, std::clamp(effCrest * 0.42f * scaledOp, 0.10f, 0.44f)));
-                    rt->DrawGeometry(waveCrest.Get(), brush, 3.4f);
-                    D2D1_COLOR_F hiCol = LerpColorF(midCol, {0.98f, 0.99f, 1.0f, 1.0f}, 0.56f);
-                    brush->SetColor(D2D1::ColorF(hiCol.r, hiCol.g, hiCol.b, std::clamp(effCrest * 0.82f * scaledOp, 0.20f, 0.78f)));
-                    rt->DrawGeometry(waveCrest.Get(), brush, 1.5f);
+                    brush->SetColor(D2D1::ColorF(midCol.r, midCol.g, midCol.b, std::clamp(effCrest * 0.45f * scaledOp, 0.10f, 0.42f)));
+                    rt->DrawGeometry(waveCrest.Get(), brush, 3.0f);
+                    D2D1_COLOR_F hiCol = LerpColorF(midCol, {1.0f, 1.0f, 1.0f, 1.0f}, 0.18f);
+                    brush->SetColor(D2D1::ColorF(hiCol.r, hiCol.g, hiCol.b, std::clamp(effCrest * 0.62f * scaledOp, 0.16f, 0.58f)));
+                    rt->DrawGeometry(waveCrest.Get(), brush, 1.35f);
                 }
             };
 
             // Audio-reactive pulse: gentle smooth swell on beat
-            float beatPulse = 1.0f + std::clamp(specBeat * 0.65f, 0.0f, 0.48f);
+            float beatPulse = 1.0f + std::clamp(specBeat * 0.55f, 0.0f, 0.42f);
 
             // Sweeping low-frequency silk waves (smooth broad ocean swells)
-            drawWaveRibbon(0.56f, 0.15f * beatPulse, 1.75f, 1.45f, 0.0f, false, 0.58f, waveA, waveB, 0.34f, 0.50f);
-            drawWaveRibbon(0.46f, 0.13f * beatPulse, 2.35f, -1.12f, 1.7f, true, 0.48f, waveB, waveA, 0.24f, 0.38f);
+            drawWaveRibbon(0.56f, 0.15f * beatPulse, 1.75f, 1.45f, 0.0f, false, 0.58f, waveA, waveB, 0.34f, 0.46f);
+            drawWaveRibbon(0.46f, 0.13f * beatPulse, 2.35f, -1.12f, 1.7f, true, 0.48f, waveB, waveA, 0.24f, 0.36f);
 
-            // Third wave — soft foreground silk ripple
+            // Third wave — harmonic themed silk ripple (stays saturated in theme color during audio)
+            D2D1_COLOR_F waveC1 = LerpColorF(LerpColorF(waveA, waveB, 0.42f), {1.0f, 1.0f, 1.0f, 1.0f}, 0.08f);
+            D2D1_COLOR_F waveC2 = LerpColorF(LerpColorF(waveB, waveA, 0.42f), {1.0f, 1.0f, 1.0f, 1.0f}, 0.08f);
             drawWaveRibbon(0.51f, 0.10f * beatPulse, 3.10f, 1.85f, 3.2f, false, 0.42f,
-                           LerpColorF(waveA, {1.0f, 1.0f, 1.0f, 1.0f}, 0.28f),
-                           LerpColorF(waveB, {1.0f, 1.0f, 1.0f, 1.0f}, 0.28f), 0.16f, 0.30f);
+                           waveC1, waveC2, 0.16f, 0.28f);
 
             // Wave reflection — mirrored fade below waves on the dock surface like water
             if (d2d && spanW > 8.0f && spanH > 8.0f) {
@@ -1013,12 +1015,13 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
         }
 
         // Animated liquid caustic glint sweeping softly across the continuous dock span
+        float causticFade = (specBands && specMix > 0.005f) ? (1.0f - 0.38f * std::clamp(specMix, 0.0f, 1.0f)) : 1.0f;
         float sweep = std::fmod(animSec * 0.22f, 1.85f) - 0.42f;
         float cxSweep = spanR.left + sweep * spanW;
         float halfBand = std::max(54.0f, spanW * 0.22f);
         D2D1_GRADIENT_STOP caStops[3] = {
             {0.0f, D2D1::ColorF(1, 1, 1, 0.0f)},
-            {0.5f, D2D1::ColorF(0.95f, 0.98f, 1.0f, 0.14f * opacityMul)},
+            {0.5f, D2D1::ColorF(waveA.r * 0.45f + 0.55f, waveA.g * 0.45f + 0.55f, waveA.b * 0.45f + 0.55f, 0.11f * opacityMul * causticFade)},
             {1.0f, D2D1::ColorF(1, 1, 1, 0.0f)}
         };
         ComPtr<ID2D1GradientStopCollection> caSc;
@@ -1234,6 +1237,11 @@ bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenFluidicWal
     onPositionChanged_ = std::move(onPositionChanged);
     startTime_ = std::chrono::steady_clock::now();
 
+    waveSyncMap_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 256, L"Local\\FluidicWallWaveSync_v1");
+    if (waveSyncMap_) {
+        waveSyncView_ = MapViewOfFile(waveSyncMap_, FILE_MAP_WRITE, 0, 0, 256);
+    }
+
     APPBARDATA abd{};
     abd.cbSize = sizeof(abd);
     UINT st = static_cast<UINT>(SHAppBarMessage(ABM_GETSTATE, &abd));
@@ -1392,6 +1400,14 @@ void TaskbarStyler::SetStockHidden(bool hide) {
 
 void TaskbarStyler::Shutdown() {
     StopMediaMonitor();
+    if (waveSyncView_) {
+        UnmapViewOfFile(waveSyncView_);
+        waveSyncView_ = nullptr;
+    }
+    if (waveSyncMap_) {
+        CloseHandle(waveSyncMap_);
+        waveSyncMap_ = nullptr;
+    }
     quickPanel_.Shutdown();
     HidePreview();
     EndGhostPeek();
@@ -1530,7 +1546,7 @@ void TaskbarStyler::AudioWorkerLoop() {
     int devCheckTicks = 0;
     int silentTicks = 0;
 
-    while (WaitForSingleObject(mediaStopEvent_, (silentTicks > 25) ? 36 : 8) == WAIT_TIMEOUT) {
+    while (WaitForSingleObject(mediaStopEvent_, (silentTicks > 40) ? 48 : 8) == WAIT_TIMEOUT) {
         if (!enumerator) {
             CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(enumerator.Put()));
         }
@@ -1658,8 +1674,10 @@ void TaskbarStyler::AudioWorkerLoop() {
             }
         } else {
             silentTicks++;
-            for (float& s : smoothed) s *= 0.74f;
-            beatSmooth *= 0.74f;
+            if (silentTicks >= 3) {
+                for (float& s : smoothed) s *= 0.78f;
+                beatSmooth *= 0.78f;
+            }
             if (silentTicks > 10) rollingPeak = std::max(0.03f, rollingPeak * 0.97f);
         }
 
@@ -2376,8 +2394,44 @@ void TaskbarStyler::ApplySettings(const WallSettings& settings, D2D1_COLOR_F ada
 
     RebuildDockItems();
     PollSystemStatus(true);
-    float sec = float(GetTickCount64()) * 0.001f;
+    posSyncNeeded_ = true;
+    float sec = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 43200.0));
     RenderDock(sec);
+}
+
+void TaskbarStyler::PublishWaveSyncShared(D2D1_COLOR_F liveA, D2D1_COLOR_F liveB, bool songActive, bool liquidGlass) {
+    if (!waveSyncView_) return;
+    struct SyncPkt {
+        uint32_t magic;
+        uint32_t version;
+        uint64_t tickMs;
+        int32_t  style;
+        uint32_t primRgb;
+        uint32_t secRgb;
+        float    audioBlend;
+        float    beatEnergy;
+        float    spectrum[6];
+        uint8_t  playing;
+        uint8_t  liquidGlass;
+        uint8_t  pad[2];
+    };
+    static_assert(sizeof(SyncPkt) <= 256, "SyncPkt overflow");
+    auto toHex = [](float v) -> uint32_t {
+        return static_cast<uint32_t>(std::clamp(static_cast<int>(std::lround(v * 255.0f)), 0, 255));
+    };
+    SyncPkt pkt{};
+    pkt.magic = 0x53565746u; // 'FWVS'
+    pkt.version = 1;
+    pkt.tickMs = GetTickCount64();
+    pkt.style = settings_.taskbarStyle;
+    pkt.primRgb = (toHex(liveA.r) << 16) | (toHex(liveA.g) << 8) | toHex(liveA.b);
+    pkt.secRgb = (toHex(liveB.r) << 16) | (toHex(liveB.g) << 8) | toHex(liveB.b);
+    pkt.audioBlend = audioBlend_;
+    pkt.beatEnergy = uiBeat_;
+    for (int i = 0; i < 6; i++) pkt.spectrum[i] = uiSpectrum_[i];
+    pkt.playing = songActive ? 1 : 0;
+    pkt.liquidGlass = liquidGlass ? 1 : 0;
+    memcpy(waveSyncView_, &pkt, sizeof(pkt));
 }
 
 // Sample colors from the active foreground window area using virtual-screen coordinates
@@ -2541,6 +2595,7 @@ void TaskbarStyler::UpdateState(bool fullscreenCovered, bool pausedAnim) {
             return;
         } else {
             // Exiting fullscreen — bring the dock back
+            posSyncNeeded_ = true;
             ShowWindow(hwnd_, SW_SHOWNA);
         }
     }
@@ -2556,7 +2611,7 @@ void TaskbarStyler::UpdateState(bool fullscreenCovered, bool pausedAnim) {
         if (!isDragging_ && std::chrono::duration_cast<std::chrono::milliseconds>(now - lastItemScan_).count() >= 1500) {
             RebuildDockItems();
         }
-        float sec = std::chrono::duration<float>(now - startTime_).count();
+        float sec = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 43200.0));
         RenderDock(sec);
     }
 }
@@ -2607,7 +2662,7 @@ void TaskbarStyler::RenderTick() {
     if (!hwnd_ || !settings_.dockEnabled || hiddenByFullscreen_) return;
     TickGhostPeek();
     UpdatePreviewHover();
-    float sec = float(GetTickCount64()) * 0.001f;
+    float sec = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 43200.0));
     RenderDock(sec);
 }
 
@@ -3612,6 +3667,7 @@ void TaskbarStyler::RenderDock(float animSec) {
 
     if (nx != winX_ || ny != winY_ || nw != winW_ || nh != winH_) {
         winX_ = nx; winY_ = ny; winW_ = nw; winH_ = nh;
+        posSyncNeeded_ = true;
     }
 
     if (!rt_ || !wicBmp_ || !dibBits_) return;
@@ -3760,6 +3816,7 @@ void TaskbarStyler::RenderDock(float animSec) {
     }
 
     const float* liveSpec = (styleInfo.liquidGlass && audioBlend_ > 0.005f) ? uiSpectrum_.data() : nullptr;
+    PublishWaveSyncShared(liveAccA, liveAccB, cachedMediaPlaying_, styleInfo.liquidGlass);
 
     if (settings_.dockShape == 1) {
         // Split Dynamic Islands: up to 3 discrete floating pills carved out of one continuous wave span!
@@ -4203,8 +4260,11 @@ void TaskbarStyler::RenderDock(float animSec) {
     BYTE constAlpha = static_cast<BYTE>(std::clamp(std::lround(255.0f * (1.0f - 0.86f * ghostBlend_)), 35L, 255L));
     BLENDFUNCTION bf{AC_SRC_OVER, 0, constAlpha, AC_SRC_ALPHA};
     UpdateLayeredWindow(hwnd_, nullptr, &ptDst, &sz, memDc_, &ptSrc, 0, &bf, ULW_ALPHA);
-    SetWindowPos(hwnd_, HWND_TOPMOST, winX_, winY_, winW_, winH_,
-                 SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    if (posSyncNeeded_) {
+        posSyncNeeded_ = false;
+        SetWindowPos(hwnd_, HWND_TOPMOST, winX_, winY_, winW_, winH_,
+                     SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    }
 
     if (items_.size() != lastUiaItemCount_ || lastUiaSync_.time_since_epoch().count() == 0 ||
         std::chrono::duration_cast<std::chrono::milliseconds>(nowTp - lastUiaSync_).count() >= 250) {
