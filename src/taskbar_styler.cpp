@@ -878,10 +878,10 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     if (activeMix > 0.005f) {
                         float sb = sampleSpectrum(t, reverseSpec);
                         float specRipple = std::sin(t * 6.2831853f * 1.45f + animSec * (speed * 1.05f) + phaseOffset) * (crossLen * (0.025f + 0.045f * sb));
-                        float activeCoord = crossLen * (baseFrac + 0.16f) - sb * (crossLen * specRiseFrac * 0.72f) + specRipple;
+                        float activeCoord = crossLen * (baseFrac + 0.12f) - sb * (crossLen * specRiseFrac * 0.85f) + specRipple;
                         coord = calmCoord + (activeCoord - calmCoord) * activeMix;
                     }
-                    coord = std::clamp(coord, crossLen * 0.12f, crossLen * 0.96f);
+                    coord = std::clamp(coord, crossLen * 0.08f, crossLen * 0.94f);
 
                     pts[i] = isHoriz ? D2D1_POINT_2F{spanR.left + t * spanW, rect.top + coord}
                                      : D2D1_POINT_2F{rect.left + coord, spanR.top + t * spanH};
@@ -939,17 +939,17 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
             };
 
             // Audio-reactive pulse: gentle smooth swell on beat
-            float beatPulse = 1.0f + std::clamp(specBeat * 0.55f, 0.0f, 0.42f);
+            float beatPulse = 1.0f + std::clamp(specBeat * 0.72f, 0.0f, 0.52f);
 
             // Sweeping low-frequency silk waves (smooth broad ocean swells)
-            drawWaveRibbon(0.56f, 0.15f * beatPulse, 1.75f, 1.45f, 0.0f, false, 0.58f, waveA, waveB, 0.34f, 0.46f);
-            drawWaveRibbon(0.46f, 0.13f * beatPulse, 2.35f, -1.12f, 1.7f, true, 0.48f, waveB, waveA, 0.24f, 0.36f);
+            drawWaveRibbon(0.46f, 0.17f * beatPulse, 1.75f, 1.45f, 0.0f, false, 0.62f, waveA, waveB, 0.36f, 0.48f);
+            drawWaveRibbon(0.36f, 0.14f * beatPulse, 2.35f, -1.12f, 1.7f, true, 0.52f, waveB, waveA, 0.26f, 0.38f);
 
             // Third wave — harmonic themed silk ripple (stays saturated in theme color during audio)
             D2D1_COLOR_F waveC1 = LerpColorF(LerpColorF(waveA, waveB, 0.42f), {1.0f, 1.0f, 1.0f, 1.0f}, 0.08f);
             D2D1_COLOR_F waveC2 = LerpColorF(LerpColorF(waveB, waveA, 0.42f), {1.0f, 1.0f, 1.0f, 1.0f}, 0.08f);
-            drawWaveRibbon(0.51f, 0.10f * beatPulse, 3.10f, 1.85f, 3.2f, false, 0.42f,
-                           waveC1, waveC2, 0.16f, 0.28f);
+            drawWaveRibbon(0.41f, 0.11f * beatPulse, 3.10f, 1.85f, 3.2f, false, 0.46f,
+                           waveC1, waveC2, 0.18f, 0.30f);
 
             // Wave reflection — mirrored fade below waves on the dock surface like water
             if (d2d && spanW > 8.0f && spanH > 8.0f) {
