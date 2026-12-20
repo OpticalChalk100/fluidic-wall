@@ -885,11 +885,16 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     float coord = calmCoord;
                     if (activeMix > 0.005f) {
                         float sb = sampleSpectrum(t, reverseSpec);
-                        float specRipple = std::sin(t * 6.2831853f * 1.45f * cycleScale + animSec * (speed * 1.05f) + phaseOffset) * (crossLen * (0.025f + 0.045f * sb));
-                        float activeCoord = crossLen * (baseFrac + 0.12f) - sb * (crossLen * specRiseFrac * 0.85f) + specRipple;
+                        float specRipple = std::sin(t * 6.2831853f * 1.45f * cycleScale + animSec * (speed * 1.05f) + phaseOffset) * (crossLen * (0.032f + 0.055f * sb));
+                        float beatLift = crossLen * specBeat * 0.24f;
+                        float activeCoord = crossLen * (baseFrac + 0.30f)
+                                          + calmOff * (0.45f + 0.45f * specBeat)
+                                          - sb * (crossLen * specRiseFrac * 1.25f)
+                                          - beatLift
+                                          + specRipple;
                         coord = calmCoord + (activeCoord - calmCoord) * activeMix;
                     }
-                    coord = std::clamp(coord, crossLen * 0.08f, crossLen * 0.94f);
+                    coord = std::clamp(coord, crossLen * 0.04f, crossLen * 0.96f);
 
                     pts[i] = isHoriz ? D2D1_POINT_2F{spanR.left + t * spanW, rect.top + coord}
                                      : D2D1_POINT_2F{rect.left + coord, spanR.top + t * spanH};
@@ -935,17 +940,18 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     }
                 }
                 if (crestAlpha > 0.01f) {
+                    float cPulse = 0.85f + 0.65f * std::clamp(specBeat, 0.0f, 1.0f);
                     D2D1_COLOR_F midCol = LerpColorF(colL, colR, 0.5f);
-                    brush->SetColor(D2D1::ColorF(midCol.r, midCol.g, midCol.b, std::clamp(crestAlpha * 0.44f * scaledOp, 0.08f, 0.40f)));
-                    rt->DrawGeometry(waveCrest.Get(), brush, 2.8f);
-                    D2D1_COLOR_F hiCol = LerpColorF(midCol, {1.0f, 1.0f, 1.0f, 1.0f}, 0.18f);
-                    brush->SetColor(D2D1::ColorF(hiCol.r, hiCol.g, hiCol.b, std::clamp(crestAlpha * 0.62f * scaledOp, 0.14f, 0.58f)));
-                    rt->DrawGeometry(waveCrest.Get(), brush, 1.35f);
+                    brush->SetColor(D2D1::ColorF(midCol.r, midCol.g, midCol.b, std::clamp(crestAlpha * 0.44f * scaledOp * cPulse, 0.08f, 0.56f)));
+                    rt->DrawGeometry(waveCrest.Get(), brush, 2.8f + 1.1f * std::clamp(specBeat, 0.0f, 1.0f));
+                    D2D1_COLOR_F hiCol = LerpColorF(midCol, {1.0f, 1.0f, 1.0f, 1.0f}, 0.18f + 0.18f * std::clamp(specBeat, 0.0f, 1.0f));
+                    brush->SetColor(D2D1::ColorF(hiCol.r, hiCol.g, hiCol.b, std::clamp(crestAlpha * 0.62f * scaledOp * cPulse, 0.14f, 0.78f)));
+                    rt->DrawGeometry(waveCrest.Get(), brush, 1.35f + 0.95f * std::clamp(specBeat, 0.0f, 1.0f));
                 }
             };
 
-            // Audio-reactive pulse: gentle smooth swell on beat
-            float beatPulse = 1.0f + std::clamp(specBeat * 0.72f, 0.0f, 0.52f);
+            // Audio-reactive pulse: deep energetic swell & snap on beat
+            float beatPulse = 1.0f + std::clamp(specBeat * 1.15f, 0.0f, 0.85f);
 
             // Sweeping low-frequency silk waves (smooth broad ocean swells)
             drawWaveRibbon(0.46f, 0.17f * beatPulse, 1.75f, 1.45f, 0.0f, false, 0.62f, waveA, waveB, 0.36f, 0.48f);
@@ -1038,11 +1044,12 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
         }
 
         if (info.liquidGlass) {
+            float beatRim = std::clamp(specBeat, 0.0f, 1.0f);
             if (rimBrush) {
                 rt->DrawRoundedRectangle(D2D1::RoundedRect({rect.left + 0.65f, rect.top + 0.65f, rect.right - 0.65f, rect.bottom - 0.65f},
-                                                           effRad, effRad), rimBrush.Get(), glowBorder ? 1.45f : 1.15f);
+                                                           effRad, effRad), rimBrush.Get(), (glowBorder ? 1.45f : 1.15f) + beatRim * 0.95f);
             }
-            brush->SetColor(D2D1::ColorF(1, 1, 1, 0.34f));
+            brush->SetColor(D2D1::ColorF(1, 1, 1, std::min(0.68f, 0.34f + beatRim * 0.24f)));
             D2D1_RECT_F topArc{rect.left + effRad * 0.4f + 4.0f, rect.top + 0.8f, rect.right - effRad * 0.4f - 4.0f, rect.top + 2.0f};
             if (topArc.right > topArc.left) rt->FillRoundedRectangle(D2D1::RoundedRect(topArc, 0.6f, 0.6f), brush);
         } else if (glowBorder && rimBrush) {
@@ -1579,28 +1586,28 @@ void TaskbarStyler::AudioWorkerLoop() {
             }
 
             if (frameMax > rollingPeak) {
-                rollingPeak += (frameMax - rollingPeak) * 0.26f;
+                rollingPeak += (frameMax - rollingPeak) * 0.34f;
             } else {
-                rollingPeak = std::max(0.018f, rollingPeak * 0.992f);
+                rollingPeak = std::max(0.014f, rollingPeak * 0.985f);
             }
 
             float beatTarget = 0.0f;
             if (frameMax < 0.0008f) {
-                for (int b = 0; b < 6; b++) smoothed[b] *= 0.72f;
-                beatSmooth *= 0.72f;
+                for (int b = 0; b < 6; b++) smoothed[b] *= 0.70f;
+                beatSmooth *= 0.70f;
             } else {
-                float ref = std::max(0.018f, rollingPeak * 0.90f);
+                float ref = std::max(0.014f, rollingPeak * 0.76f);
                 for (int b = 0; b < 6; b++) {
                     float norm = std::clamp(bands[b] / ref, 0.0f, 1.0f);
-                    float shaped = std::pow(norm, 1.32f);
-                    float k = (shaped > smoothed[b]) ? 0.76f : 0.25f;
+                    float shaped = std::pow(norm, 0.72f);
+                    float k = (shaped > smoothed[b]) ? 0.90f : 0.34f;
                     smoothed[b] += (shaped - smoothed[b]) * k;
                 }
-                float punchRaw = std::clamp((bands[0] * 0.65f + bands[1] * 0.30f + bands[4] * 0.25f) / ref, 0.0f, 1.3f);
-                avgBass += (punchRaw - avgBass) * 0.14f;
-                float onset = std::max(0.0f, punchRaw - avgBass * 1.05f);
-                beatTarget = std::clamp(onset * 1.85f + smoothed[0] * 0.35f, 0.0f, 1.0f);
-                beatSmooth += (beatTarget - beatSmooth) * ((beatTarget > beatSmooth) ? 0.80f : 0.28f);
+                float punchRaw = std::clamp((bands[0] * 0.72f + bands[1] * 0.32f + bands[4] * 0.25f) / ref, 0.0f, 1.4f);
+                avgBass += (punchRaw - avgBass) * 0.10f;
+                float onset = std::max(0.0f, punchRaw - avgBass * 0.85f);
+                beatTarget = std::clamp(onset * 2.95f + smoothed[0] * 0.52f, 0.0f, 1.0f);
+                beatSmooth += (beatTarget - beatSmooth) * ((beatTarget > beatSmooth) ? 0.94f : 0.36f);
             }
         } else {
             silentTicks++;
@@ -3712,13 +3719,13 @@ void TaskbarStyler::RenderDock(float animSec) {
         rawSpec = spectrum_;
         rawBeat = beatEnergy_;
     }
-    float atkK = animOn ? (1.0f - std::exp(-dt * 22.0f)) : 1.0f;
-    float relK = animOn ? (1.0f - std::exp(-dt * 7.5f)) : 1.0f;
+    float atkK = animOn ? (1.0f - std::exp(-dt * 45.0f)) : 1.0f;
+    float relK = animOn ? (1.0f - std::exp(-dt * 11.0f)) : 1.0f;
     for (int b = 0; b < 6; b++) {
         float k = (rawSpec[b] > uiSpectrum_[b]) ? atkK : relK;
         uiSpectrum_[b] += (rawSpec[b] - uiSpectrum_[b]) * k;
     }
-    float beatK = animOn ? ((rawBeat > uiBeat_) ? (1.0f - std::exp(-dt * 18.0f)) : relK) : 1.0f;
+    float beatK = animOn ? ((rawBeat > uiBeat_) ? (1.0f - std::exp(-dt * 52.0f)) : (1.0f - std::exp(-dt * 12.0f))) : 1.0f;
     uiBeat_ += (rawBeat - uiBeat_) * beatK;
 
     const TaskbarStyleInfo styleInfo = GetStyleInfo(settings_.taskbarStyle);
