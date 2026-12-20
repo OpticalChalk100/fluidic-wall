@@ -170,25 +170,23 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float high = saturate(iAudio.z);
     float t = iTime * 0.36 + iAudio.w;
 
-    // Gentle concentric bass tide and mid sway when music plays (zero shift when silent)
-    float2 cVec = uv - float2(0.5, 0.55);
-    float cLen = length(cVec) + 0.0001;
-    q += (cVec / cLen) * sin(cLen * 7.0 - t * 2.4) * (bass * 0.14 + beat * 0.10);
-    q.y += sin(q.x * 1.6 + t * 1.4) * (mid * 0.075);
+    // Singularity-free traveling ocean swell driven by bass and mids (zero shift when silent)
+    q.x += sin(q.y * 0.95 + t * 1.15) * (mid * 0.075);
+    q.y += sin(q.x * 1.10 - t * 1.35) * (bass * 0.105 + beat * 0.055);
 
     float2 w = q;
     float caustSum = 0.0;
     float haloSum = 0.0;
     for (int i = 0; i < 4; i++) {
         float fi = (float)i;
-        w = w * (1.18 - beat * 0.018) + float2(
+        w = w * 1.18 + float2(
             cos(t * 0.65 - w.y * 1.1 + fi * 1.9) + sin(t * 0.52 + w.x * 0.9),
             sin(t * 0.58 + w.x * 1.1 - fi * 1.4) + cos(t * 0.46 - w.y * 0.9)
-        ) * (0.52 + beat * 0.10 + bass * 0.06);
+        ) * (0.52 + beat * 0.075 + bass * 0.045);
         float ridge = abs(sin(w.x * 1.45 + t * 0.42 + fi) + cos(w.y * 1.45 - t * 0.36 - fi * 0.7));
-        float f = saturate(1.0 - ridge * (0.68 - high * 0.08));
-        caustSum += pow(f, 5.2 - beat * 1.15) * (0.46 - fi * 0.06);
-        haloSum  += pow(f, 2.1 - bass * 0.30) * (0.20 - fi * 0.03);
+        float f = saturate(1.0 - ridge * (0.68 - high * 0.06));
+        caustSum += pow(f, 5.2 - beat * 0.95) * (0.46 - fi * 0.06);
+        haloSum  += pow(f, 2.1 - bass * 0.24) * (0.20 - fi * 0.03);
     }
 
     float3 prim = lerp(float3(0.16, 0.76, 0.96), iAccentA.rgb, saturate(iAccentA.a));
@@ -876,7 +874,7 @@ bool VideoShaderRenderer::RenderTick() {
         dtAudio = std::clamp(std::chrono::duration<float>(now - lastAudioTick_).count(), 0.002f, 0.05f);
     }
     lastAudioTick_ = now;
-    audioPhase_ = std::fmod(audioPhase_ + dtAudio * (curBeat_ * 0.95f + curBass_ * 0.55f), 43200.0f);
+    audioPhase_ = std::fmod(audioPhase_ + dtAudio * (curBeat_ * 0.55f + curBass_ * 0.32f), 43200.0f);
 
     POINT cur{};
     GetCursorPos(&cur);
