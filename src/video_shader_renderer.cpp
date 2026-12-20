@@ -161,25 +161,34 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         L"Deep Ocean",
         L"Underwater caustics synced with Island & Taskbar",
         R"(
-cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; };
+cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; float4 iAudio; };
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float2 q = uv * float2(iAspect, 1.0) * 3.1;
-    float t = iTime * 0.36;
     float beat = saturate(iAccentB.a);
+    float bass = saturate(iAudio.x);
+    float mid  = saturate(iAudio.y);
+    float high = saturate(iAudio.z);
+    float t = iTime * 0.36 + iAudio.w;
+
+    // Gentle concentric bass tide and mid sway when music plays (zero shift when silent)
+    float2 cVec = uv - float2(0.5, 0.55);
+    float cLen = length(cVec) + 0.0001;
+    q += (cVec / cLen) * sin(cLen * 7.0 - t * 2.4) * (bass * 0.14 + beat * 0.10);
+    q.y += sin(q.x * 1.6 + t * 1.4) * (mid * 0.075);
 
     float2 w = q;
     float caustSum = 0.0;
     float haloSum = 0.0;
     for (int i = 0; i < 4; i++) {
         float fi = (float)i;
-        w = w * 1.18 + float2(
+        w = w * (1.18 - beat * 0.018) + float2(
             cos(t * 0.65 - w.y * 1.1 + fi * 1.9) + sin(t * 0.52 + w.x * 0.9),
             sin(t * 0.58 + w.x * 1.1 - fi * 1.4) + cos(t * 0.46 - w.y * 0.9)
-        ) * 0.52;
+        ) * (0.52 + beat * 0.10 + bass * 0.06);
         float ridge = abs(sin(w.x * 1.45 + t * 0.42 + fi) + cos(w.y * 1.45 - t * 0.36 - fi * 0.7));
-        float f = saturate(1.0 - ridge * 0.68);
-        caustSum += pow(f, 5.2) * (0.46 - fi * 0.06);
-        haloSum  += pow(f, 2.1) * (0.20 - fi * 0.03);
+        float f = saturate(1.0 - ridge * (0.68 - high * 0.08));
+        caustSum += pow(f, 5.2 - beat * 1.15) * (0.46 - fi * 0.06);
+        haloSum  += pow(f, 2.1 - bass * 0.30) * (0.20 - fi * 0.03);
     }
 
     float3 prim = lerp(float3(0.16, 0.76, 0.96), iAccentA.rgb, saturate(iAccentA.a));
@@ -196,7 +205,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float colorWave = 0.5 + 0.5 * sin(uv.x * 3.0 - uv.y * 2.1 + t * 0.4);
     float3 caustHue = lerp(prim, sec, colorWave);
     float3 caustCore = lerp(caustHue * 1.45, float3(1.0, 0.99, 0.99), pow(caustic, 6.0) * 0.16);
-    float3 caust = caustCore * caustic * (0.78 + beat * 0.36) + caustHue * halo * (0.40 + beat * 0.20);
+    float3 caust = caustCore * caustic * (0.78 + beat * 0.48 + high * 0.18) + caustHue * halo * (0.40 + beat * 0.28 + bass * 0.14);
 
     // Underwater surface glow toward pointer X
     float rayDist = length((uv - float2(iMouseX, 0.0)) * float2(iAspect, 1.0));
@@ -298,6 +307,7 @@ struct ShaderCB {
     float iAspect;
     float iAccentA[4];
     float iAccentB[4];
+    float iAudio[4];
 };
 
 } // namespace
@@ -393,7 +403,7 @@ bool VideoShaderRenderer::EnsureShaderThumbnailPng(ID3D11Device* dev, ID3D11Devi
     D3D11_BUFFER_DESC cbd{sizeof(ShaderCB), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0};
     ComPtr<ID3D11Buffer> cb;
     ShaderCB initCb{2.6f, 0.62f, 0.42f, static_cast<float>(tw) / static_cast<float>(th),
-                    {0.16f, 0.76f, 0.96f, 0.0f}, {0.10f, 0.92f, 0.74f, 0.0f}};
+                    {0.16f, 0.76f, 0.96f, 0.0f}, {0.10f, 0.92f, 0.74f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
     D3D11_SUBRESOURCE_DATA initData{&initCb, 0, 0};
     if (FAILED(dev->CreateBuffer(&cbd, &initData, cb.Put()))) return false;
 
@@ -748,11 +758,15 @@ void VideoShaderRenderer::SetPaused(bool pause) {
     }
 }
 
-void VideoShaderRenderer::SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength) {
+void VideoShaderRenderer::SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength,
+                                          float bass, float mid, float high) {
     targetA_ = accentA;
     targetB_ = accentB;
     targetBeat_ = std::clamp(beatEnergy, 0.0f, 1.0f);
     targetSync_ = std::clamp(syncStrength, 0.0f, 1.0f);
+    targetBass_ = std::clamp(bass, 0.0f, 1.0f);
+    targetMid_  = std::clamp(mid, 0.0f, 1.0f);
+    targetHigh_ = std::clamp(high, 0.0f, 1.0f);
 }
 
 bool VideoShaderRenderer::RenderTick() {
@@ -819,6 +833,7 @@ bool VideoShaderRenderer::RenderTick() {
             cb->iAspect = sAsp / std::max(0.01f, iAsp);
             cb->iAccentA[0] = curA_.r; cb->iAccentA[1] = curA_.g; cb->iAccentA[2] = curA_.b; cb->iAccentA[3] = curSync_;
             cb->iAccentB[0] = curB_.r; cb->iAccentB[1] = curB_.g; cb->iAccentB[2] = curB_.b; cb->iAccentB[3] = curBeat_;
+            cb->iAudio[0] = 0.0f; cb->iAudio[1] = 0.0f; cb->iAudio[2] = 0.0f; cb->iAudio[3] = 0.0f;
             ctx_->Unmap(cbuf_.Get(), 0);
         }
 
@@ -851,7 +866,17 @@ bool VideoShaderRenderer::RenderTick() {
     curB_.g = lerpF(curB_.g, targetB_.g, 0.09f);
     curB_.b = lerpF(curB_.b, targetB_.b, 0.09f);
     curSync_ = lerpF(curSync_, targetSync_, 0.09f);
-    curBeat_ = lerpF(curBeat_, targetBeat_, 0.22f);
+    curBeat_ = lerpF(curBeat_, targetBeat_, 0.24f);
+    curBass_ = lerpF(curBass_, targetBass_, 0.26f);
+    curMid_  = lerpF(curMid_,  targetMid_,  0.24f);
+    curHigh_ = lerpF(curHigh_, targetHigh_, 0.28f);
+
+    float dtAudio = 0.016f;
+    if (lastAudioTick_.time_since_epoch().count() != 0) {
+        dtAudio = std::clamp(std::chrono::duration<float>(now - lastAudioTick_).count(), 0.002f, 0.05f);
+    }
+    lastAudioTick_ = now;
+    audioPhase_ = std::fmod(audioPhase_ + dtAudio * (curBeat_ * 0.95f + curBass_ * 0.55f), 43200.0f);
 
     POINT cur{};
     GetCursorPos(&cur);
@@ -864,6 +889,7 @@ bool VideoShaderRenderer::RenderTick() {
         cb->iAspect = static_cast<float>(width_) / static_cast<float>(height_);
         cb->iAccentA[0] = curA_.r; cb->iAccentA[1] = curA_.g; cb->iAccentA[2] = curA_.b; cb->iAccentA[3] = curSync_;
         cb->iAccentB[0] = curB_.r; cb->iAccentB[1] = curB_.g; cb->iAccentB[2] = curB_.b; cb->iAccentB[3] = curBeat_;
+        cb->iAudio[0] = curBass_; cb->iAudio[1] = curMid_; cb->iAudio[2] = curHigh_; cb->iAudio[3] = audioPhase_;
         ctx_->Unmap(cbuf_.Get(), 0);
     }
 

@@ -560,9 +560,9 @@ void FluidicWallApp::OnTick() {
     }
     if (!(settings_.paused || autoPausedByFs_)) {
         D2D1_COLOR_F syncA{}, syncB{};
-        float syncBeat = 0.0f, syncMix = 0.0f;
-        taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix);
-        renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix);
+        float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
+        taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
+        renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
         renderer_.RenderTick();
     }
 }

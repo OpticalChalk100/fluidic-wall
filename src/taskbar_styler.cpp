@@ -2588,7 +2588,8 @@ bool TaskbarStyler::NeedsAnimation() const {
     return false;
 }
 
-void TaskbarStyler::GetSyncedShaderTheme(D2D1_COLOR_F& outPrim, D2D1_COLOR_F& outSec, float& outBeat, float& outSyncMix) const {
+void TaskbarStyler::GetSyncedShaderTheme(D2D1_COLOR_F& outPrim, D2D1_COLOR_F& outSec, float& outBeat, float& outSyncMix,
+                                         float* outBass, float* outMid, float* outHigh) const {
     const TaskbarStyleInfo info = GetStyleInfo(settings_.taskbarStyle);
     if (settings_.taskbarStyle <= 10) {
         outPrim = info.accentA;
@@ -2603,6 +2604,9 @@ void TaskbarStyler::GetSyncedShaderTheme(D2D1_COLOR_F& outPrim, D2D1_COLOR_F& ou
         outSyncMix = 1.0f;
     }
     outBeat = std::clamp(uiBeat_ * audioBlend_, 0.0f, 1.0f);
+    if (outBass) *outBass = std::clamp(uiSpectrum_[0] * audioBlend_, 0.0f, 1.0f);
+    if (outMid)  *outMid  = std::clamp((uiSpectrum_[1] * 0.45f + uiSpectrum_[2] * 0.55f) * audioBlend_, 0.0f, 1.0f);
+    if (outHigh) *outHigh = std::clamp((uiSpectrum_[4] * 0.50f + uiSpectrum_[5] * 0.50f) * audioBlend_, 0.0f, 1.0f);
 }
 
 void TaskbarStyler::RenderTick() {

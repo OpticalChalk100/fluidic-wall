@@ -28,7 +28,8 @@ public:
 
     void SetMuted(bool mute);
     void SetPaused(bool pause);
-    void SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength = 1.0f);
+    void SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength = 1.0f,
+                        float bass = 0.0f, float mid = 0.0f, float high = 0.0f);
     bool IsPaused() const { return paused_; }
     WallpaperKind CurrentKind() const { return kind_; }
 
@@ -68,6 +69,11 @@ private:
     float curBeat_ = 0.0f;
     float targetSync_ = 0.0f;
     float curSync_ = 0.0f;
+    float targetBass_ = 0.0f, curBass_ = 0.0f;
+    float targetMid_ = 0.0f, curMid_ = 0.0f;
+    float targetHigh_ = 0.0f, curHigh_ = 0.0f;
+    float audioPhase_ = 0.0f;
+    std::chrono::steady_clock::time_point lastAudioTick_{};
 
     // Image / GIF pipeline
     struct GifFrame {
