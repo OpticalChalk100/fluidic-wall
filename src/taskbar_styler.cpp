@@ -28,6 +28,12 @@
 
 namespace {
 
+float HiResAnimSec() {
+    static const auto t0 = std::chrono::steady_clock::now();
+    return static_cast<float>(std::fmod(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 43200.0));
+}
+
 const TaskbarStyleInfo kStyles[] = {
     {0,  L"Clear Minimal",        L"Ultra-sheer dark tint with crisp edge highlight",
          {0.03f, 0.04f, 0.07f, 0.36f}, {0.04f, 0.05f, 0.09f, 0.36f}, {1, 1, 1, 0.35f}, {0.5f, 0.8f, 1.0f, 0.30f}, false, false, false, false},
@@ -2558,8 +2564,7 @@ void TaskbarStyler::UpdateState(bool fullscreenCovered, bool pausedAnim) {
         if (!isDragging_ && std::chrono::duration_cast<std::chrono::milliseconds>(now - lastItemScan_).count() >= 1500) {
             RebuildDockItems();
         }
-        float sec = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 43200.0));
-        RenderDock(sec);
+        RenderDock(HiResAnimSec());
     }
 }
 
@@ -2613,8 +2618,7 @@ void TaskbarStyler::RenderTick() {
     if (!hwnd_ || !settings_.dockEnabled || hiddenByFullscreen_) return;
     TickGhostPeek();
     UpdatePreviewHover();
-    float sec = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 43200.0));
-    RenderDock(sec);
+    RenderDock(HiResAnimSec());
 }
 
 HICON TaskbarStyler::ExtractIconForShortcut(const std::wstring& lnkPath, std::wstring& outTarget, std::wstring& outArgs, std::wstring& outTitle) {

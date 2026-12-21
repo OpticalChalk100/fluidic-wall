@@ -525,31 +525,14 @@ void FluidicWallApp::ShowTrayMenu() {
 }
 
 void FluidicWallApp::SetFastTimer(bool enable) {
-    if (enable) {
-        bool wantBat = onBattery_;
-        if (!wantBat) {
-            if (!timerPeriodActive_) {
-                timeBeginPeriod(1);
-                timerPeriodActive_ = true;
-            }
-        } else if (timerPeriodActive_) {
-            timeEndPeriod(1);
-            timerPeriodActive_ = false;
-        }
-        if ((!fastTimer_ || fastTimerBattery_ != wantBat) && hwnd_) {
-            SetTimer(hwnd_, TIMER_FRAME, wantBat ? 25 : 16, nullptr);
-            fastTimer_ = true;
-            fastTimerBattery_ = wantBat;
-        }
-    } else {
-        if (fastTimer_ && hwnd_) {
-            KillTimer(hwnd_, TIMER_FRAME);
-            fastTimer_ = false;
-        }
-        if (timerPeriodActive_) {
-            timeEndPeriod(1);
-            timerPeriodActive_ = false;
-        }
+    if (fastTimer_ == enable) return;
+    fastTimer_ = enable;
+    if (timerPeriodActive_) {
+        timeEndPeriod(1);
+        timerPeriodActive_ = false;
+    }
+    if (hwnd_) {
+        KillTimer(hwnd_, TIMER_FRAME);
     }
 }
 
@@ -598,9 +581,38 @@ void FluidicWallApp::OnCheckState() {
 
 int FluidicWallApp::Run() {
     MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0)) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    for (;;) {
+        if (!fastTimer_) {
+            BOOL gm = GetMessageW(&msg, nullptr, 0, 0);
+            if (gm <= 0) break;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        } else {
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                if (msg.message == WM_QUIT) return static_cast<int>(msg.wParam);
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (!fastTimer_) continue;
+            tickCount_++;
+            if (taskbar_.NeedsFastAnimation() || taskbar_.NeedsAnimation()) {
+                taskbar_.RenderTick();
+            }
+            bool presented = false;
+            if (!(settings_.paused || autoPausedByFs_)) {
+                D2D1_COLOR_F syncA{}, syncB{};
+                float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
+                taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
+                renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
+                presented = renderer_.RenderTick();
+            }
+            if (!presented) {
+                auto t0 = std::chrono::steady_clock::now();
+                HRESULT hr = DwmFlush();
+                auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+                if (FAILED(hr) || ms < 4) Sleep(16);
+            }
+        }
     }
     return static_cast<int>(msg.wParam);
 }
