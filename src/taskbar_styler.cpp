@@ -1287,8 +1287,7 @@ bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenFluidicWal
     quickPanel_.Init(hInst_, onOpenFluidicWall_, [this]() {
         PollSystemStatus(true);
         if (hwnd_ && settings_.dockEnabled && !hiddenByFullscreen_) {
-            float sec = float(GetTickCount64()) * 0.001f;
-            RenderDock(sec);
+            RenderDock(HiResAnimSec());
         }
     });
 
@@ -1952,8 +1951,7 @@ void TaskbarStyler::AdjustSystemVolume(float delta01) {
             vol->SetMasterVolumeLevelScalar(next, nullptr);
             if (delta01 > 0.0f && next > 0.005f) vol->SetMute(FALSE, nullptr);
             PollSystemStatus(true);
-            float sec = float(GetTickCount64()) * 0.001f;
-            RenderDock(sec);
+            RenderDock(HiResAnimSec());
         }
     }
 }
@@ -1964,8 +1962,7 @@ void TaskbarStyler::ToggleSystemMute() {
         if (SUCCEEDED(vol->GetMute(&muted))) {
             vol->SetMute(!muted, nullptr);
             PollSystemStatus(true);
-            float sec = float(GetTickCount64()) * 0.001f;
-            RenderDock(sec);
+            RenderDock(HiResAnimSec());
         }
     }
 }
@@ -2211,8 +2208,7 @@ void TaskbarStyler::StartGhostPeek() {
     if ((ex & WS_EX_TRANSPARENT) == 0) {
         SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT);
     }
-    float sec = float(GetTickCount64()) * 0.001f;
-    RenderDock(sec);
+    RenderDock(HiResAnimSec());
 }
 
 void TaskbarStyler::EndGhostPeek() {
@@ -2228,8 +2224,7 @@ void TaskbarStyler::EndGhostPeek() {
             SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT);
         }
         if (wasActive && settings_.dockEnabled && !hiddenByFullscreen_) {
-            float sec = float(GetTickCount64()) * 0.001f;
-            RenderDock(sec);
+            RenderDock(HiResAnimSec());
         }
     }
 }
@@ -2292,8 +2287,7 @@ void TaskbarStyler::FlipDockTopBottom() {
     mousePt_ = {-1000.0f, -1000.0f};
     hoveredIdx_ = -1;
     peekHovered_ = false;
-    float sec = float(GetTickCount64()) * 0.001f;
-    RenderDock(sec);
+    RenderDock(HiResAnimSec());
     if (onPositionChanged_) onPositionChanged_(settings_.dockPosition);
 }
 
@@ -2348,8 +2342,7 @@ void TaskbarStyler::ApplySettings(const WallSettings& settings, D2D1_COLOR_F ada
     RebuildDockItems();
     PollSystemStatus(true);
     posSyncNeeded_ = true;
-    float sec = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 43200.0));
-    RenderDock(sec);
+    RenderDock(HiResAnimSec());
 }
 
 void TaskbarStyler::PublishWaveSyncShared(D2D1_COLOR_F liveA, D2D1_COLOR_F liveB, bool songActive, bool liquidGlass) {
@@ -4487,8 +4480,7 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
                         }
                     }
                     RebuildDockItems();
-                    float sec = float(GetTickCount64()) * 0.001f;
-                    RenderDock(sec);
+                    RenderDock(HiResAnimSec());
                 } else if (cmd == CMD_DOCK_CLOSE && it.hwnd) {
                     PostMessageW(it.hwnd, WM_CLOSE, 0, 0);
                 } else if (cmd == CMD_DOCK_CLOSE_ALL) {
@@ -4593,8 +4585,9 @@ LRESULT TaskbarStyler::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
             }
-            float sec = float(GetTickCount64()) * 0.001f;
-            RenderDock(sec);
+            if (isDragging_ || !NeedsFastAnimation()) {
+                RenderDock(HiResAnimSec());
+            }
             UpdatePreviewHover();
             return 0;
         }
@@ -4603,8 +4596,9 @@ LRESULT TaskbarStyler::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 mouseInside_ = false;
                 mousePt_ = {-1000.0f, -1000.0f};
                 hoveredIdx_ = -1;
-                float sec = float(GetTickCount64()) * 0.001f;
-                RenderDock(sec);
+                if (!NeedsFastAnimation()) {
+                    RenderDock(HiResAnimSec());
+                }
                 UpdatePreviewHover();
             }
             return 0;
@@ -4668,8 +4662,7 @@ LRESULT TaskbarStyler::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (hadDragKey) {
                 if (wasDrag) {
                     SaveDockOrder();
-                    float sec = float(GetTickCount64()) * 0.001f;
-                    RenderDock(sec);
+                    RenderDock(HiResAnimSec());
                 } else {
                     OnDockClick(cx, cy, false);
                 }
