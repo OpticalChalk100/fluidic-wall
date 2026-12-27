@@ -48,6 +48,8 @@ private:
     bool autoPausedByFs_ = false;
     std::wstring autoPauseReason_;
     bool fastTimer_ = false;
+    bool idleGlassTimer_ = false;
+    bool idleGlassBat_ = false;
     bool onBattery_ = false;
     bool timerPeriodActive_ = false;
     int tickCount_ = 0;

@@ -2567,7 +2567,7 @@ bool TaskbarStyler::NeedsFastAnimation() const {
     if (previewOpen_ || !pendingPreviewKey_.empty()) return true;
     if (isDragging_ || mouseInside_) return true;
     const TaskbarStyleInfo info = GetStyleInfo(settings_.taskbarStyle);
-    if (info.liquidGlass && !animPaused_) return true;
+    if (info.liquidGlass && !animPaused_ && (cachedMediaPlaying_ || audioBlend_ > 0.02f || uiBeat_ > 0.02f)) return true;
     if (std::fabs(songBlend_ - ((info.liquidGlass && cachedMediaPlaying_ && hasSongPalette_) ? 1.0f : 0.0f)) > 0.008f) return true;
     if (std::fabs(screenBlend_ - screenTargetBlend_) > 0.008f || screenColorDirty_) return true;
     for (const auto& it : items_) {

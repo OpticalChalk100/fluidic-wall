@@ -525,14 +525,29 @@ void FluidicWallApp::ShowTrayMenu() {
 }
 
 void FluidicWallApp::SetFastTimer(bool enable) {
-    if (fastTimer_ == enable) return;
-    fastTimer_ = enable;
-    if (timerPeriodActive_) {
-        timeEndPeriod(1);
-        timerPeriodActive_ = false;
+    if (fastTimer_ != enable) {
+        fastTimer_ = enable;
+        if (timerPeriodActive_) {
+            timeEndPeriod(1);
+            timerPeriodActive_ = false;
+        }
     }
-    if (hwnd_) {
-        KillTimer(hwnd_, TIMER_FRAME);
+    if (!hwnd_) return;
+    if (enable) {
+        if (idleGlassTimer_) {
+            KillTimer(hwnd_, TIMER_FRAME);
+            idleGlassTimer_ = false;
+        }
+    } else {
+        bool wantIdle = taskbar_.NeedsAnimation();
+        if (wantIdle && (!idleGlassTimer_ || idleGlassBat_ != onBattery_)) {
+            SetTimer(hwnd_, TIMER_FRAME, onBattery_ ? 145 : 90, nullptr);
+            idleGlassTimer_ = true;
+            idleGlassBat_ = onBattery_;
+        } else if (!wantIdle && idleGlassTimer_) {
+            KillTimer(hwnd_, TIMER_FRAME);
+            idleGlassTimer_ = false;
+        }
     }
 }
 
@@ -541,13 +556,16 @@ void FluidicWallApp::OnTick() {
     if (taskbar_.NeedsFastAnimation() || taskbar_.NeedsAnimation()) {
         taskbar_.RenderTick();
     }
-    if (!(settings_.paused || autoPausedByFs_)) {
+    if (!(settings_.paused || autoPausedByFs_) && renderer_.CurrentKind() != WallpaperKind::Image) {
         D2D1_COLOR_F syncA{}, syncB{};
         float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
         taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
         renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
         renderer_.RenderTick();
     }
+    bool shouldFast = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image))
+                   || taskbar_.NeedsFastAnimation();
+    if (shouldFast) SetFastTimer(true);
 }
 
 void FluidicWallApp::OnCheckState() {
@@ -575,7 +593,7 @@ void FluidicWallApp::OnCheckState() {
     taskbar_.UpdateState(fsOnly, settings_.paused || autoPausedByFs_);
 
     bool shouldAnimate = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image))
-                      || taskbar_.NeedsAnimation();
+                      || taskbar_.NeedsFastAnimation();
     SetFastTimer(shouldAnimate);
 }
 
@@ -595,11 +613,18 @@ int FluidicWallApp::Run() {
             }
             if (!fastTimer_) continue;
             tickCount_++;
-            if (taskbar_.NeedsFastAnimation() || taskbar_.NeedsAnimation()) {
+            bool wantTb = taskbar_.NeedsFastAnimation();
+            bool wantWp = !(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image);
+            if (!wantTb && !wantWp) {
+                SetFastTimer(false);
+                continue;
+            }
+            bool batThrottle = onBattery_ && !wantTb && ((tickCount_ & 1) != 0);
+            if (wantTb || (!batThrottle && taskbar_.NeedsAnimation())) {
                 taskbar_.RenderTick();
             }
             bool presented = false;
-            if (!(settings_.paused || autoPausedByFs_)) {
+            if (wantWp && !batThrottle) {
                 D2D1_COLOR_F syncA{}, syncB{};
                 float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
                 taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
