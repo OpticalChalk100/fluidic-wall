@@ -154,7 +154,7 @@ void GalleryWindow::Open(HINSTANCE hInst, const WallSettings& currentSettings) {
             bool ok = pr->first->store_.LoadOrFetchCatalog(entries, cats, false);
             if (IsWindow(pr->second)) {
                 auto* payload = new std::pair<std::vector<StoreEntry>, std::vector<CategoryCount>>(std::move(entries), std::move(cats));
-                PostMessageW(pr->second, WM_CATALOG_READY, ok ? 1 : 0, reinterpret_cast<LPARAM>(payload));
+                if (!PostMessageW(pr->second, WM_CATALOG_READY, ok ? 1 : 0, reinterpret_cast<LPARAM>(payload))) delete payload;
             }
             delete pr;
             return 0;
@@ -426,7 +426,7 @@ void GalleryWindow::EnsureVisibleThumbnails() {
                 std::wstring outPath;
                 if (a->self->store_.DownloadThumbnail(a->entry, outPath) && IsWindow(a->hwnd)) {
                     auto* pair = new std::pair<std::wstring, std::wstring>(a->key, outPath);
-                    PostMessageW(a->hwnd, WM_THUMB_READY, 0, reinterpret_cast<LPARAM>(pair));
+                    if (!PostMessageW(a->hwnd, WM_THUMB_READY, 0, reinterpret_cast<LPARAM>(pair))) delete pair;
                 } else {
                     std::lock_guard<std::mutex> lk(a->self->thumbMu_);
                     auto& v = a->self->thumbPending_;
@@ -455,7 +455,7 @@ void GalleryWindow::EnsureVisibleThumbnails() {
                 std::wstring outPath;
                 if (a->self->store_.EnsureVideoThumbnail(a->item, outPath) && IsWindow(a->hwnd)) {
                     auto* pair = new std::pair<std::wstring, std::wstring>(a->key, outPath);
-                    PostMessageW(a->hwnd, WM_THUMB_READY, 0, reinterpret_cast<LPARAM>(pair));
+                    if (!PostMessageW(a->hwnd, WM_THUMB_READY, 0, reinterpret_cast<LPARAM>(pair))) delete pair;
                 } else {
                     std::lock_guard<std::mutex> lk(a->self->thumbMu_);
                     auto& v = a->self->thumbPending_;
@@ -496,12 +496,10 @@ void GalleryWindow::StartStoreDownload(size_t storeIdx) {
         auto* res = new StoreDownloadResult(a->self->store_.DownloadStoreWallpaper(a->entry, [&](uint64_t got, uint64_t tot) {
             if (IsWindow(a->hwnd)) {
                 auto* pr = new std::pair<uint64_t, uint64_t>(got, tot);
-                PostMessageW(a->hwnd, WM_DOWNLOAD_PROG, 0, reinterpret_cast<LPARAM>(pr));
+                if (!PostMessageW(a->hwnd, WM_DOWNLOAD_PROG, 0, reinterpret_cast<LPARAM>(pr))) delete pr;
             }
         }));
-        if (IsWindow(a->hwnd)) {
-            PostMessageW(a->hwnd, WM_DOWNLOAD_DONE, 0, reinterpret_cast<LPARAM>(res));
-        } else {
+        if (!IsWindow(a->hwnd) || !PostMessageW(a->hwnd, WM_DOWNLOAD_DONE, 0, reinterpret_cast<LPARAM>(res))) {
             delete res;
         }
         return 0;
@@ -1899,7 +1897,7 @@ LRESULT GalleryWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                     bool ok = pr->first->store_.LoadOrFetchCatalog(entries, cats, true);
                                     if (IsWindow(pr->second)) {
                                         auto* payload = new std::pair<std::vector<StoreEntry>, std::vector<CategoryCount>>(std::move(entries), std::move(cats));
-                                        PostMessageW(pr->second, WM_CATALOG_READY, ok ? 1 : 0, reinterpret_cast<LPARAM>(payload));
+                                        if (!PostMessageW(pr->second, WM_CATALOG_READY, ok ? 1 : 0, reinterpret_cast<LPARAM>(payload))) delete payload;
                                     }
                                     delete pr;
                                     return 0;

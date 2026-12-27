@@ -25,8 +25,91 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <thread>
 
 namespace {
+
+bool IsOwnedOrSelfFg(HWND target) {
+    HWND fg = GetForegroundWindow();
+    if (!fg || !target) return false;
+    if (fg == target) return true;
+    if (GetAncestor(fg, GA_ROOTOWNER) == target) return true;
+    HWND core = FindWindowExW(target, nullptr, L"Windows.UI.Core.CoreWindow", nullptr);
+    return core && fg == core;
+}
+
+void ForceForegroundWindow(HWND h) {
+    if (!h || !IsWindow(h)) return;
+    if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+    else if (!IsWindowVisible(h)) ShowWindow(h, SW_SHOW);
+
+    AllowSetForegroundWindow(ASFW_ANY);
+    HWND fg = GetForegroundWindow();
+    DWORD fgTid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+    DWORD curTid = GetCurrentThreadId();
+    bool attached = (fgTid != 0 && fgTid != curTid) ? (AttachThreadInput(curTid, fgTid, TRUE) != 0) : false;
+
+    SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+
+    if (attached) AttachThreadInput(curTid, fgTid, FALSE);
+
+    if (!IsOwnedOrSelfFg(h)) {
+        INPUT seq[2]{};
+        seq[0].type = INPUT_KEYBOARD; seq[0].ki.wVk = VK_MENU;
+        seq[1].type = INPUT_KEYBOARD; seq[1].ki.wVk = VK_MENU; seq[1].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(2, seq, sizeof(INPUT));
+        SetForegroundWindow(h);
+        BringWindowToTop(h);
+    }
+}
+
+void SettleLaunchFocusAsync(DWORD targetPid, std::wstring titleHint, HWND beforeFg) {
+    std::thread([targetPid, titleHint = std::move(titleHint), beforeFg]() {
+        std::wstring lowHint = titleHint;
+        for (auto& c : lowHint) c = towlower(c);
+        for (int i = 0; i < 40; i++) {
+            Sleep(45);
+            struct Ctx { DWORD pid; std::wstring hint; HWND beforeFg; HWND best; } ctx{targetPid, lowHint, beforeFg, nullptr};
+            EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+                if (!IsWindowVisible(h)) return TRUE;
+                DWORD cloaked = 0;
+                if (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) return TRUE;
+                RECT r{};
+                if (!GetWindowRect(h, &r) || (r.right - r.left) < 120 || (r.bottom - r.top) < 80) return TRUE;
+                LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+                if (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return TRUE;
+                wchar_t cls[96]{};
+                GetClassNameW(h, cls, 95);
+                if (_wcsicmp(cls, L"FluidicWallDockWnd") == 0 || _wcsicmp(cls, L"FluidicWallPreviewWnd") == 0 ||
+                    _wcsicmp(cls, L"FluidicWallQuickWnd") == 0 || _wcsicmp(cls, L"FluidicWallDesktopHostWnd") == 0 ||
+                    _wcsicmp(cls, L"FluidicIslandStageWnd") == 0 || _wcsicmp(cls, L"Shell_TrayWnd") == 0 ||
+                    _wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0) return TRUE;
+                auto* c = reinterpret_cast<Ctx*>(lp);
+                DWORD p = 0;
+                GetWindowThreadProcessId(h, &p);
+                if (c->pid != 0 && p == c->pid) { c->best = h; return FALSE; }
+                if (!c->hint.empty()) {
+                    wchar_t wt[256]{};
+                    GetWindowTextW(h, wt, 255);
+                    std::wstring lowTitle = wt;
+                    for (auto& ch : lowTitle) ch = towlower(ch);
+                    if (!lowTitle.empty() && lowTitle.find(c->hint) != std::wstring::npos) {
+                        c->best = h;
+                        return FALSE;
+                    }
+                }
+                if (!c->best && h != c->beforeFg && c->pid == 0 && c->hint.empty()) c->best = h;
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&ctx));
+            if (ctx.best) {
+                ForceForegroundWindow(ctx.best);
+                return;
+            }
+        }
+    }).detach();
+}
 
 float HiResAnimSec() {
     static const auto t0 = std::chrono::steady_clock::now();
@@ -3163,10 +3246,7 @@ LRESULT TaskbarStyler::PreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     }
                     lastItemScan_ = std::chrono::steady_clock::time_point{};
                 } else {
-                    if (target && IsWindow(target)) {
-                        if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
-                        SetForegroundWindow(target);
-                    }
+                    ForceForegroundWindow(target);
                     HidePreview();
                 }
                 return 0;
@@ -3437,24 +3517,26 @@ void TaskbarStyler::RebuildDockItems() {
             }
         };
 
-        auto pit = (!base.empty()) ? ctx->pinnedByExe->find(base) : ctx->pinnedByExe->end();
-        if (pit == ctx->pinnedByExe->end()) {
-            pit = ctx->pinnedByTitle->find(LowerStr(title));
+        size_t matchedIdx = SIZE_MAX;
+        if (!base.empty()) {
+            auto itExe = ctx->pinnedByExe->find(base);
+            if (itExe != ctx->pinnedByExe->end()) matchedIdx = itExe->second;
         }
-        if (pit == ctx->pinnedByTitle->end() && !exePath.empty()) {
+        if (matchedIdx == SIZE_MAX) {
+            auto itTitle = ctx->pinnedByTitle->find(LowerStr(title));
+            if (itTitle != ctx->pinnedByTitle->end()) matchedIdx = itTitle->second;
+        }
+        if (matchedIdx == SIZE_MAX && !exePath.empty()) {
             std::wstring lowExe = LowerStr(exePath);
             for (const auto& kv : *ctx->pinnedByPkg) {
                 if (lowExe.find(kv.first) != std::wstring::npos) {
-                    pit = ctx->pinnedByPkg->find(kv.first);
-                    if (pit != ctx->pinnedByPkg->end()) {
-                        addWinToItem((*ctx->items)[pit->second]);
-                        return TRUE;
-                    }
+                    matchedIdx = kv.second;
+                    break;
                 }
             }
-            pit = ctx->pinnedByExe->end();
-        } else if (pit != ctx->pinnedByExe->end()) {
-            addWinToItem((*ctx->items)[pit->second]);
+        }
+        if (matchedIdx != SIZE_MAX) {
+            addWinToItem((*ctx->items)[matchedIdx]);
             return TRUE;
         }
 
@@ -4385,46 +4467,51 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
         }
         if (it.kind == DockItem::Kind::App) {
             auto launchDockItem = [&](const DockItem& item) {
+                AllowSetForegroundWindow(ASFW_ANY);
+                HWND beforeFg = GetForegroundWindow();
                 if (item.launchPath.rfind(L"shell:AppsFolder\\", 0) == 0) {
                     std::wstring aumid = item.launchPath.substr(17);
                     ComPtr<IApplicationActivationManager> aam;
                     if (SUCCEEDED(CoCreateInstance(CLSID_ApplicationActivationManager, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(aam.Put()))) && aam) {
+                        CoAllowSetForegroundWindow(aam.Get(), nullptr);
                         DWORD pid = 0;
-                        if (SUCCEEDED(aam->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid))) return;
+                        if (SUCCEEDED(aam->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid))) {
+                            if (pid) AllowSetForegroundWindow(pid);
+                            SettleLaunchFocusAsync(pid, item.title, beforeFg);
+                            return;
+                        }
                     }
                     ShellExecuteW(hwnd_, L"open", L"explorer.exe", item.launchPath.c_str(), nullptr, SW_SHOWNORMAL);
+                    SettleLaunchFocusAsync(0, item.title, beforeFg);
                 } else if (!item.launchPath.empty()) {
                     ShellExecuteW(hwnd_, L"open", item.launchPath.c_str(),
                                   item.launchArgs.empty() ? nullptr : item.launchArgs.c_str(), nullptr, SW_SHOWNORMAL);
+                    SettleLaunchFocusAsync(0, item.title, beforeFg);
                 }
             };
             if (!rightClick) {
                 if (it.windows.size() >= 2) {
-                    HWND fgNow = GetForegroundWindow();
                     size_t nextIdx = 0;
                     for (size_t k = 0; k < it.windows.size(); k++) {
-                        if (it.windows[k].hwnd == fgNow) {
+                        if (IsOwnedOrSelfFg(it.windows[k].hwnd)) {
                             nextIdx = (k + 1) % it.windows.size();
                             break;
                         }
                     }
                     HWND target = it.windows[nextIdx].hwnd;
-                    if (target && IsWindow(target)) {
-                        if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
-                        SetForegroundWindow(target);
-                    }
+                    ForceForegroundWindow(target);
                     lastItemScan_ = std::chrono::steady_clock::time_point{};
                 } else if (it.hwnd && IsWindow(it.hwnd)) {
-                    if (GetForegroundWindow() == it.hwnd && !IsIconic(it.hwnd)) {
+                    if (IsOwnedOrSelfFg(it.hwnd) && !IsIconic(it.hwnd)) {
                         ShowWindow(it.hwnd, SW_MINIMIZE);
                     } else {
-                        if (IsIconic(it.hwnd)) ShowWindow(it.hwnd, SW_RESTORE);
-                        SetForegroundWindow(it.hwnd);
+                        ForceForegroundWindow(it.hwnd);
                     }
                     HidePreview();
                 } else {
                     HidePreview();
                     launchDockItem(it);
+                    lastItemScan_ = std::chrono::steady_clock::time_point{};
                 }
             } else {
                 HidePreview();
