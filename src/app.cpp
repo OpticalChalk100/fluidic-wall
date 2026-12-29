@@ -778,7 +778,7 @@ void FluidicWallApp::OnCheckState() {
             em->webWall.SetPaused(eff);
         }
     }
-    taskbar_.UpdateState(fsOnly, settings_.paused || autoPausedByFs_);
+    taskbar_.UpdateState(fsOnly, settings_.paused || fsOnly);
 
     bool wantExtra = false;
     for (const auto& em : extraMonitors_) {
