@@ -1085,24 +1085,30 @@ bool VideoShaderRenderer::RenderTick() {
 
     // Shader mode
     if (!ps_ || !vs_ || !cbuf_) return false;
-    auto lerpF = [](float a, float b, float k) { return a + (b - a) * k; };
-    curA_.r = lerpF(curA_.r, targetA_.r, 0.09f);
-    curA_.g = lerpF(curA_.g, targetA_.g, 0.09f);
-    curA_.b = lerpF(curA_.b, targetA_.b, 0.09f);
-    curB_.r = lerpF(curB_.r, targetB_.r, 0.09f);
-    curB_.g = lerpF(curB_.g, targetB_.g, 0.09f);
-    curB_.b = lerpF(curB_.b, targetB_.b, 0.09f);
-    curSync_ = lerpF(curSync_, targetSync_, 0.09f);
-    curBeat_ = lerpF(curBeat_, targetBeat_, 0.24f);
-    curBass_ = lerpF(curBass_, targetBass_, 0.26f);
-    curMid_  = lerpF(curMid_,  targetMid_,  0.24f);
-    curHigh_ = lerpF(curHigh_, targetHigh_, 0.28f);
-
     float dtAudio = 0.016f;
     if (lastAudioTick_.time_since_epoch().count() != 0) {
         dtAudio = std::clamp(std::chrono::duration<float>(now - lastAudioTick_).count(), 0.002f, 0.05f);
     }
     lastAudioTick_ = now;
+    auto expK = [dtAudio](float rate) { return 1.0f - std::exp(-rate * dtAudio); };
+    auto lerpF = [](float a, float b, float k) { return a + (b - a) * k; };
+    float kCol = expK(5.6f);
+    float kBeat = expK(16.5f);
+    float kBass = expK(18.0f);
+    float kMid  = expK(16.5f);
+    float kHigh = expK(19.5f);
+    curA_.r = lerpF(curA_.r, targetA_.r, kCol);
+    curA_.g = lerpF(curA_.g, targetA_.g, kCol);
+    curA_.b = lerpF(curA_.b, targetA_.b, kCol);
+    curB_.r = lerpF(curB_.r, targetB_.r, kCol);
+    curB_.g = lerpF(curB_.g, targetB_.g, kCol);
+    curB_.b = lerpF(curB_.b, targetB_.b, kCol);
+    curSync_ = lerpF(curSync_, targetSync_, kCol);
+    curBeat_ = lerpF(curBeat_, targetBeat_, kBeat);
+    curBass_ = lerpF(curBass_, targetBass_, kBass);
+    curMid_  = lerpF(curMid_,  targetMid_,  kMid);
+    curHigh_ = lerpF(curHigh_, targetHigh_, kHigh);
+
     audioPhase_ = std::fmod(audioPhase_ + dtAudio * (curBeat_ * 0.55f + curBass_ * 0.32f), 43200.0f);
 
     POINT cur{};

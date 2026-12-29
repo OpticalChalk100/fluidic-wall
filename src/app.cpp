@@ -954,7 +954,15 @@ LRESULT FluidicWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 SetTimer(hwnd_, TIMER_RECHECK, 160, nullptr);
                 SetFastTimer(true);
             } else {
-                OnCheckState();
+                static std::chrono::steady_clock::time_point sLastFgCheck{};
+                auto nowCk = std::chrono::steady_clock::now();
+                if (wp == 1 || sLastFgCheck.time_since_epoch().count() == 0 ||
+                    nowCk - sLastFgCheck >= std::chrono::milliseconds(65)) {
+                    sLastFgCheck = nowCk;
+                    OnCheckState();
+                } else {
+                    SetTimer(hwnd_, TIMER_RECHECK, 80, nullptr);
+                }
             }
             return 0;
 

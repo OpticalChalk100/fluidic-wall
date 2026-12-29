@@ -1089,12 +1089,12 @@ void GalleryWindow::Paint() {
         float ch = 152.0f;
         static std::wstring s_cachedThumb;
         static D2D1_COLOR_F s_cachedAdapt = cyan;
-        std::wstring activeThumb = ActiveThumbPath();
-        if (activeThumb != s_cachedThumb) {
-            s_cachedThumb = activeThumb;
+        std::wstring curThumbPath = ActiveThumbPath();
+        if (curThumbPath != s_cachedThumb) {
+            s_cachedThumb = curThumbPath;
             s_cachedAdapt = (settings_.shaderIndex % 3 == 0) ? cyan : ((settings_.shaderIndex % 3 == 1) ? D2D1::ColorF(0.68f, 0.38f, 0.98f, 1.0f) : mint);
             D2D1_COLOR_F p1{}, p2{};
-            if (!activeThumb.empty() && TaskbarStyler::SampleFilePalette(wic_.Get(), activeThumb, p1, p2)) {
+            if (!curThumbPath.empty() && TaskbarStyler::SampleFilePalette(wic_.Get(), curThumbPath, p1, p2)) {
                 s_cachedAdapt = p1;
             }
         }

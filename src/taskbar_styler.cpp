@@ -1023,7 +1023,7 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
             float mainLen = isHoriz ? spanW : spanH;
             float crossLen = isHoriz ? rh : rw;
             float cycleScale = std::clamp(mainLen / 380.0f, 1.0f, 2.15f);
-            int segs = std::clamp(static_cast<int>(mainLen / 6.0f), 28, 96);
+            int segs = std::clamp(static_cast<int>(mainLen / 16.0f), 24, 60);
             float activeMix = (specBands && specMix > 0.005f) ? std::clamp(specMix, 0.0f, 1.0f) : 0.0f;
 
             // Gentle [0.18, 0.64, 0.18] band rounding avoids hard spatial elbows while keeping peak contrast
@@ -1057,7 +1057,7 @@ void TaskbarStyler::DrawShapeContainer(ID2D1RenderTarget* rt, ID2D1Factory* d2d,
                     return;
 
                 float scaledCycles = cycles * cycleScale;
-                std::vector<D2D1_POINT_2F> pts(static_cast<size_t>(segs) + 1);
+                D2D1_POINT_2F pts[64];
                 for (int i = 0; i <= segs; i++) {
                     float t = static_cast<float>(i) / static_cast<float>(segs);
                     float ang = t * scaledCycles * 6.2831853f + animSec * speed + phaseOffset;
@@ -4090,9 +4090,15 @@ void TaskbarStyler::RenderDock(float animSec) {
              : 0.016f;
     lastRenderTime_ = nowTp;
 
-    // Honor Windows "Animation effects" / reduced-motion preference
-    BOOL animOn = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animOn, 0);
+    // Honor Windows "Animation effects" / reduced-motion preference (cached 2.5s to avoid per-frame SPI call)
+    static BOOL sAnimOn = TRUE;
+    static std::chrono::steady_clock::time_point sLastAnimCheck{};
+    if (sLastAnimCheck.time_since_epoch().count() == 0 ||
+        nowTp - sLastAnimCheck >= std::chrono::milliseconds(2500)) {
+        sLastAnimCheck = nowTp;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &sAnimOn, 0);
+    }
+    BOOL animOn = sAnimOn;
     if (!animOn) animSec = 0.0f;
 
     // Update hover animations cleanly (frame-rate independent)
@@ -4127,7 +4133,8 @@ void TaskbarStyler::RenderDock(float animSec) {
     }
 
     // Partition items into [sysLeft (Start/Search)], [apps], [clock]
-    std::vector<size_t> sysIdx, appIdx, clkIdx;
+    static thread_local std::vector<size_t> sysIdx, appIdx, clkIdx;
+    sysIdx.clear(); appIdx.clear(); clkIdx.clear();
     for (size_t i = 0; i < items_.size(); i++) {
         if (items_[i].kind == DockItem::Kind::Start || items_[i].kind == DockItem::Kind::Search) sysIdx.push_back(i);
         else if (items_[i].kind == DockItem::Kind::Clock) clkIdx.push_back(i);
