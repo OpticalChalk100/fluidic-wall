@@ -32,7 +32,32 @@ HWND FindClassicWorkerW() {
 
 } // namespace
 
-bool DesktopHost::AttachBehindIcons(HWND wallpaperHwnd) {
+std::vector<DisplayMonitorInfo> DesktopHost::EnumMonitors() {
+    std::vector<DisplayMonitorInfo> list;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
+        auto* out = reinterpret_cast<std::vector<DisplayMonitorInfo>*>(lp);
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hm, &mi)) {
+            DisplayMonitorInfo info;
+            info.index = static_cast<int>(out->size());
+            info.hmon = hm;
+            info.bounds = mi.rcMonitor;
+            info.work = mi.rcWork;
+            info.isPrimary = ((mi.dwFlags & MONITORINFOF_PRIMARY) != 0);
+            int w = mi.rcMonitor.right - mi.rcMonitor.left;
+            int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            info.label = L"Monitor " + std::to_wstring(info.index + 1) +
+                         (info.isPrimary ? L" (Primary " : L" (") +
+                         std::to_wstring(w) + L"x" + std::to_wstring(h) + L")";
+            out->push_back(std::move(info));
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&list));
+    return list;
+}
+
+bool DesktopHost::AttachBehindIcons(HWND wallpaperHwnd, int monitorIdx) {
     if (!wallpaperHwnd) return false;
 
     progman_ = FindWindowW(L"Progman", L"Program Manager");
@@ -58,7 +83,7 @@ bool DesktopHost::AttachBehindIcons(HWND wallpaperHwnd) {
         SetWindowLongPtrW(wallpaperHwnd, GWL_STYLE, (st & ~WS_POPUP) | WS_CHILD | WS_VISIBLE);
 
         SetParent(wallpaperHwnd, progman_);
-        UpdateBounds(wallpaperHwnd);
+        UpdateBounds(wallpaperHwnd, monitorIdx);
         return true;
     }
 
@@ -68,22 +93,28 @@ bool DesktopHost::AttachBehindIcons(HWND wallpaperHwnd) {
         LONG_PTR st = GetWindowLongPtrW(wallpaperHwnd, GWL_STYLE);
         SetWindowLongPtrW(wallpaperHwnd, GWL_STYLE, (st & ~WS_POPUP) | WS_CHILD | WS_VISIBLE);
         SetParent(wallpaperHwnd, workerW_);
-        UpdateBounds(wallpaperHwnd);
+        UpdateBounds(wallpaperHwnd, monitorIdx);
         return true;
     }
 
     // Fallback: stay at bottom behind normal windows if desktop handles unavailable
-    UpdateBounds(wallpaperHwnd);
+    UpdateBounds(wallpaperHwnd, monitorIdx);
     SetWindowPos(wallpaperHwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     return true;
 }
 
-void DesktopHost::UpdateBounds(HWND wallpaperHwnd) {
+void DesktopHost::UpdateBounds(HWND wallpaperHwnd, int monitorIdx) {
     if (!wallpaperHwnd) return;
-    HMONITOR mon = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
-    GetMonitorInfoW(mon, &mi);
+    auto mons = EnumMonitors();
+    if (monitorIdx >= 0 && monitorIdx < static_cast<int>(mons.size())) {
+        mi.rcMonitor = mons[monitorIdx].bounds;
+        mi.rcWork = mons[monitorIdx].work;
+    } else {
+        HMONITOR mon = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        GetMonitorInfoW(mon, &mi);
+    }
 
     int w = mi.rcMonitor.right - mi.rcMonitor.left;
     int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
@@ -107,14 +138,21 @@ void DesktopHost::UpdateBounds(HWND wallpaperHwnd) {
     }
 }
 
-bool DesktopHost::ShouldPauseWallpaper(HWND wallpaperHwnd, int pauseRule, std::wstring* outReason) const {
+bool DesktopHost::ShouldPauseWallpaper(HWND wallpaperHwnd, int pauseRule, std::wstring* outReason, int monitorIdx) const {
     if (outReason) outReason->clear();
     if (pauseRule == 2) return false; // Never pause
 
     HMONITOR primaryMon = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
-    if (!GetMonitorInfoW(primaryMon, &mi)) return false;
+    auto mons = EnumMonitors();
+    if (monitorIdx >= 0 && monitorIdx < static_cast<int>(mons.size())) {
+        primaryMon = mons[monitorIdx].hmon;
+        mi.rcMonitor = mons[monitorIdx].bounds;
+        mi.rcWork = mons[monitorIdx].work;
+    } else if (!GetMonitorInfoW(primaryMon, &mi)) {
+        return false;
+    }
 
     double workArea = std::max(1.0, static_cast<double>(mi.rcWork.right - mi.rcWork.left) *
                                     static_cast<double>(mi.rcWork.bottom - mi.rcWork.top));

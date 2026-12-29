@@ -224,7 +224,15 @@ enum class WallpaperKind : int {
     Shader = 0,
     Video = 1,
     Gif = 2,
-    Image = 3
+    Image = 3,
+    Web = 4
+};
+
+struct MonitorSlotConfig {
+    int monitorIndex = 0;
+    WallpaperKind kind = WallpaperKind::Shader;
+    int shaderIndex = 0;
+    std::wstring mediaPath;
 };
 
 struct LocalWallpaper {
@@ -273,4 +281,7 @@ struct WallSettings {
     bool dockShowSearch = true;
     bool dockShowClock = true;
     bool dockFollowVideo = true;  // Dock accent follows colors of video playing on screen
+    bool dockReserveSpace = true; // Reserve workarea with SHAppBarMessage when hiding native taskbar
+    int activeMonitorTarget = -1; // -1 = Sync All / Primary, >=0 = specific monitor index
+    std::vector<MonitorSlotConfig> monitorSlots;
 };

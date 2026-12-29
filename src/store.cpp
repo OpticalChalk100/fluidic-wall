@@ -182,7 +182,8 @@ std::wstring FindMediaInFolder(const std::wstring& dir, WallpaperKind& outKind, 
 
     auto classify = [&](const std::wstring& fn) -> bool {
         if (HasExt(fn, {L".mp4", L".mkv", L".webm", L".mov", L".avi"})) { outKind = WallpaperKind::Video; return true; }
-        if (HasExt(fn, {L".hlsl"})) { outKind = WallpaperKind::Shader; return true; }
+        if (HasExt(fn, {L".html", L".htm"})) { outKind = WallpaperKind::Web; return true; }
+        if (HasExt(fn, {L".hlsl", L".glsl", L".frag"})) { outKind = WallpaperKind::Shader; return true; }
         if (HasExt(fn, {L".gif"})) { outKind = WallpaperKind::Gif; return true; }
         if (HasExt(fn, {L".jpg", L".jpeg", L".png", L".webp", L".bmp"})) { outKind = WallpaperKind::Image; return true; }
         return false;
@@ -190,7 +191,7 @@ std::wstring FindMediaInFolder(const std::wstring& dir, WallpaperKind& outKind, 
 
     WIN32_FIND_DATAW fd{};
     HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
-    std::wstring bestVid, bestGif, bestImg;
+    std::wstring bestVid, bestWeb, bestGif, bestImg;
     if (h != INVALID_HANDLE_VALUE) {
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
@@ -200,6 +201,9 @@ std::wstring FindMediaInFolder(const std::wstring& dir, WallpaperKind& outKind, 
                 continue;
             }
             if (HasExt(fn, {L".mp4", L".mkv", L".webm", L".mov"})) bestVid = dir + L"\\" + fn;
+            else if (_wcsicmp(fn.c_str(), L"index.html") == 0 || HasExt(fn, {L".html", L".htm"})) {
+                if (bestWeb.empty() || _wcsicmp(fn.c_str(), L"index.html") == 0) bestWeb = dir + L"\\" + fn;
+            }
             else if (HasExt(fn, {L".gif"}) && bestGif.empty()) bestGif = dir + L"\\" + fn;
             else if (HasExt(fn, {L".jpg", L".jpeg", L".png", L".webp"}) && bestImg.empty()) bestImg = dir + L"\\" + fn;
         } while (FindNextFileW(h, &fd));
@@ -213,6 +217,7 @@ std::wstring FindMediaInFolder(const std::wstring& dir, WallpaperKind& outKind, 
             return cand;
         }
     }
+    if (!bestWeb.empty()) { outKind = WallpaperKind::Web; return bestWeb; }
     if (!bestVid.empty()) { outKind = WallpaperKind::Video; return bestVid; }
     if (!bestGif.empty()) { outKind = WallpaperKind::Gif; if (outThumb.empty()) outThumb = bestGif; return bestGif; }
     if (!bestImg.empty()) { outKind = WallpaperKind::Image; if (outThumb.empty()) outThumb = bestImg; return bestImg; }
@@ -274,6 +279,48 @@ WallpaperStore::WallpaperStore() {
     libraryDir_ = dataDir_ + L"\\Library";
     thumbDir_ = dataDir_ + L"\\ThumbCache";
     catalogPath_ = dataDir_ + L"\\Store.json";
+
+    auto seedIfMissing = [&](const wchar_t* name, const char* content) {
+        std::wstring p = libraryDir_ + L"\\" + name;
+        if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            std::ofstream out(WideToUtf8(p), std::ios::binary | std::ios::trunc);
+            if (out.is_open()) out << content;
+        }
+    };
+    seedIfMissing(L"Interactive_Neural_Mesh.html", R"HTML(<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#050811}canvas{display:block;width:100%;height:100%}
+</style></head><body><canvas id="c"></canvas><script>
+const c=document.getElementById('c'),x=c.getContext('2d');let w=0,h=0,paused=false,st={beat:0,bass:0,mid:0,high:0,mx:.5,my:.5,accentA:'#2EE0C8',accentB:'#6185F5'};
+function rsz(){w=c.width=innerWidth;h=c.height=innerHeight}addEventListener('resize',rsz);rsz();
+const N=68,pts=Array.from({length:N},()=>({x:Math.random()*w,y:Math.random()*h,vx:(Math.random()-.5)*.6,vy:(Math.random()-.5)*.6}));
+window.fluidicPause=p=>{paused=p};window.fluidicOnAudio=s=>{st=s};
+function draw(){if(!paused){x.fillStyle='rgba(5,8,17,0.22)';x.fillRect(0,0,w,h);
+const mx=st.mx*w,my=st.my*h,boost=1+st.beat*1.8+st.bass*1.5;
+for(let i=0;i<N;i++){const p=pts[i];p.x+=p.vx*boost;p.y+=p.vy*boost;
+if(p.x<0||p.x>w)p.vx*=-1;if(p.y<0||p.y>h)p.vy*=-1;
+const dm=Math.hypot(p.x-mx,p.y-my);if(dm<190){p.x+=(p.x-mx)*.015;p.y+=(p.y-my)*.015;}
+for(let j=i+1;j<N;j++){const q=pts[j],d=Math.hypot(p.x-q.x,p.y-q.y);
+if(d<155){x.strokeStyle=st.accentA;x.globalAlpha=(1-d/155)*(.28+st.beat*.45);x.beginPath();x.moveTo(p.x,p.y);x.lineTo(q.x,q.y);x.stroke();}}
+x.globalAlpha=.85;x.fillStyle=i%2?st.accentA:st.accentB;x.beginPath();x.arc(p.x,p.y,2+st.bass*2.5,0,6.283);x.fill();}}
+requestAnimationFrame(draw);}requestAnimationFrame(draw);
+</script></body></html>)HTML");
+    seedIfMissing(L"Shadertoy_Spectral_Caustics.glsl", R"GLSL(
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    vec2 m = (iMouse.xy / iResolution.xy) - 0.5;
+    uv += m * 0.18;
+    float t = iTime * 0.55 + iAudio.w * 2.0;
+    vec3 col = vec3(0.02, 0.03, 0.07);
+    for (float i = 1.0; i < 6.0; i += 1.0) {
+        uv.x += 0.25 / i * sin(i * 2.8 * uv.y + t + i * 1.1);
+        uv.y += 0.25 / i * cos(i * 2.4 * uv.x + t * 0.9);
+        float d = abs(uv.x + uv.y) * (1.2 + i * 0.35);
+        vec3 c = mix(iAccentA.rgb, iAccentB.rgb, i / 5.0);
+        col += c * (0.014 + iAudio.x * 0.025) / (d + 0.045);
+    }
+    fragColor = vec4(col, 1.0);
+}
+)GLSL");
 }
 
 std::vector<LocalWallpaper> WallpaperStore::ScanLocalAndBuiltin() const {
@@ -309,7 +356,10 @@ std::vector<LocalWallpaper> WallpaperStore::ScanLocalAndBuiltin() const {
                     LocalWallpaper item;
                     item.id = (fromSucrose ? L"sucrose:" : L"local:") + fn;
                     item.title = title;
-                    item.author = (k == WallpaperKind::Video) ? L"HD Video" : (k == WallpaperKind::Gif ? L"Animated GIF" : L"Image");
+                    item.author = (k == WallpaperKind::Web) ? L"Interactive Web"
+                                : ((k == WallpaperKind::Video) ? L"HD Video"
+                                : ((k == WallpaperKind::Shader) ? L"GLSL / HLSL Shader"
+                                : ((k == WallpaperKind::Gif) ? L"Animated GIF" : L"Image")));
                     item.path = media;
                     item.thumbPath = thumb;
                     item.kind = k;
@@ -320,14 +370,16 @@ std::vector<LocalWallpaper> WallpaperStore::ScanLocalAndBuiltin() const {
                 WallpaperKind k = WallpaperKind::Video;
                 bool ok = false;
                 if (HasExt(fn, {L".mp4", L".mkv", L".webm", L".mov", L".avi"})) { k = WallpaperKind::Video; ok = true; }
+                else if (HasExt(fn, {L".html", L".htm"})) { k = WallpaperKind::Web; ok = true; }
                 else if (HasExt(fn, {L".gif"})) { k = WallpaperKind::Gif; ok = true; }
                 else if (HasExt(fn, {L".jpg", L".jpeg", L".png", L".webp", L".bmp"})) { k = WallpaperKind::Image; ok = true; }
-                else if (HasExt(fn, {L".hlsl"})) { k = WallpaperKind::Shader; ok = true; }
+                else if (HasExt(fn, {L".hlsl", L".glsl", L".frag"})) { k = WallpaperKind::Shader; ok = true; }
                 if (ok) {
                     LocalWallpaper item;
                     item.id = L"file:" + fn;
                     item.title = fn;
-                    item.author = L"Local File";
+                    item.author = (k == WallpaperKind::Web) ? L"Interactive HTML"
+                                : ((k == WallpaperKind::Shader) ? L"Custom Shader" : L"Local File");
                     item.path = full;
                     item.kind = k;
                     if (k == WallpaperKind::Image || k == WallpaperKind::Gif) item.thumbPath = full;

@@ -41,6 +41,8 @@ struct DockItem {
     bool pinned = false;
     bool running = false;
     bool active = false;       // any grouped window is foreground
+    bool isPlugin = false;
+    std::wstring pluginBadge;
     HICON icon = nullptr;      // non-owning or cached inside TaskbarStyler
     D2D1_RECT_F hitRect{};
     float hoverAnim = 0.0f;
@@ -117,6 +119,9 @@ private:
 
     void SetStockAutoHide(bool enable);
     void SetStockHidden(bool hide);
+    void SyncWorkAreaAppBar(bool wantReserve);
+    void LoadUserThemeJson();
+    void ShowTrayAppsMenu(float fx, float fy);
     void SampleScreenPalette();
     void ToggleGhostPeek();
     void StartGhostPeek();
@@ -163,6 +168,20 @@ private:
     D2D1_COLOR_F adaptiveSecondary_{0.42f, 0.56f, 0.98f, 1.0f};
     bool stockAutoHideWasOn_ = false;
     bool weAppliedAutoHide_ = false;
+    bool appBarRegistered_ = false;
+    int lastAppBarEdge_ = -1;
+    RECT lastAppBarRect_{};
+    struct UserThemeOverride {
+        bool enabled = false;
+        bool hasA = false, hasB = false;
+        D2D1_COLOR_F accentA{};
+        D2D1_COLOR_F accentB{};
+        float opacityMul = -1.0f;
+        float radius = -1.0f;
+        int glowOverride = -1;
+        FILETIME mtime{};
+        std::chrono::steady_clock::time_point lastCheck{};
+    } userTheme_;
     bool hiddenByFullscreen_ = false;
     bool animPaused_ = false;
     bool ghostPeek_ = false;
@@ -257,8 +276,9 @@ private:
     D2D1_RECT_F wifiRect_{};
     D2D1_RECT_F volRect_{};
     D2D1_RECT_F batRect_{};
+    D2D1_RECT_F trayChevronRect_{};
     D2D1_RECT_F clockTextRect_{};
-    int statusSubHover_ = 0; // 0=none, 1=wifi, 2=vol, 3=bat, 4=clock
+    int statusSubHover_ = 0; // 0=none, 1=wifi, 2=vol, 3=bat, 4=clock, 5=tray
 
     std::unordered_map<std::wstring, ComPtr<ID2D1Bitmap>> iconBmps_;
     std::unordered_map<std::wstring, HICON> ownedIcons_;

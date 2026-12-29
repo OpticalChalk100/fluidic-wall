@@ -20,6 +20,7 @@ $sources = @(
     "$PSScriptRoot\src\app.cpp",
     "$PSScriptRoot\src\desktop_host.cpp",
     "$PSScriptRoot\src\video_shader_renderer.cpp",
+    "$PSScriptRoot\src\webview_wallpaper.cpp",
     "$PSScriptRoot\src\taskbar_styler.cpp",
     "$PSScriptRoot\src\quick_panel.cpp",
     "$PSScriptRoot\src\store.cpp",
@@ -35,7 +36,7 @@ $libs = @(
     '-liphlpapi', '-lws2_32', '-lshell32', '-luser32', '-lgdi32', '-ladvapi32', '-luiautomationcore'
 )
 
-& $clang -std=c++20 -O2 -Os -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A000008 `
+& $clang -std=c++20 -O2 -Os -I"$PSScriptRoot\third_party\webview2" -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A000008 `
     -Wall -Wextra -municode -mwindows `
     -static-libstdc++ -static-libgcc -s `
     @sources @libs -o $out

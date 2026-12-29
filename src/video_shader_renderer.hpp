@@ -11,6 +11,7 @@ class VideoShaderRenderer {
 public:
     static int BuiltinShaderCount();
     static BuiltinShaderInfo GetBuiltinShader(int index);
+    static bool TranslateShadertoyToHlsl(const std::string& glslSrc, std::string& outHlsl);
     static bool EnsureShaderThumbnailPng(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11VertexShader* vs,
                                          int index, const std::wstring& outPngPath);
     bool GenerateAllBuiltinThumbnails(const std::wstring& thumbDir);
@@ -45,6 +46,8 @@ private:
     HWND hwnd_ = nullptr;
     int width_ = 1920;
     int height_ = 1080;
+    int monitorLeft_ = 0;
+    int monitorTop_ = 0;
     WallpaperKind kind_ = WallpaperKind::Shader;
     bool paused_ = false;
     bool muted_ = true;

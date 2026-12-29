@@ -2,6 +2,7 @@
 #include "common.hpp"
 #include "desktop_host.hpp"
 #include "video_shader_renderer.hpp"
+#include "webview_wallpaper.hpp"
 #include "store.hpp"
 #include "gallery.hpp"
 #include "taskbar_styler.hpp"
@@ -21,6 +22,7 @@ private:
     void LoadConfig();
     void SaveConfig();
     void ApplyWallpaperSettings();
+    void RebuildMonitorSlots();
     void ResolveWallpaperPalette(D2D1_COLOR_F& outPrimary, D2D1_COLOR_F& outSecondary);
     void ApplyLocalWallpaper(const LocalWallpaper& item);
     void SyncAutostart(bool enable, bool force = false);
@@ -37,6 +39,16 @@ private:
 
     DesktopHost host_;
     VideoShaderRenderer renderer_;
+    WebWallpaperHost webWall_;
+    struct ExtraMonitorSlot {
+        int monitorIdx = 1;
+        HWND hwnd = nullptr;
+        DesktopHost host;
+        VideoShaderRenderer renderer;
+        WebWallpaperHost webWall;
+        bool paused = false;
+    };
+    std::vector<std::unique_ptr<ExtraMonitorSlot>> extraMonitors_;
     TaskbarStyler taskbar_;
     WallpaperStore store_;
     std::unique_ptr<GalleryWindow> gallery_;

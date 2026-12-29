@@ -25,7 +25,10 @@ void AdaptiveShaderDualFor(int shaderIndex, D2D1_COLOR_F& outPrim, D2D1_COLOR_F&
         {0.16f, 0.76f, 0.96f, 1.0f}, // Deep Ocean
         {0.34f, 0.62f, 1.00f, 1.0f}, // Starfield Warp
         {0.98f, 0.54f, 0.20f, 1.0f}, // Ember Drift
-        {0.52f, 0.68f, 0.94f, 1.0f}  // Obsidian Mesh
+        {0.52f, 0.68f, 0.94f, 1.0f}, // Obsidian Mesh
+        {0.12f, 0.86f, 0.94f, 1.0f}, // Interactive Ripple
+        {0.88f, 0.30f, 0.76f, 1.0f}, // Audio Vortex Rings
+        {0.96f, 0.32f, 0.66f, 1.0f}  // Synth Horizon Grid
     };
     static const D2D1_COLOR_F kPalB[] = {
         {0.42f, 0.46f, 0.98f, 1.0f}, // Aurora Silk
@@ -35,9 +38,12 @@ void AdaptiveShaderDualFor(int shaderIndex, D2D1_COLOR_F& outPrim, D2D1_COLOR_F&
         {0.10f, 0.92f, 0.74f, 1.0f}, // Deep Ocean
         {0.64f, 0.40f, 0.98f, 1.0f}, // Starfield Warp
         {0.94f, 0.22f, 0.52f, 1.0f}, // Ember Drift
-        {0.34f, 0.44f, 0.68f, 1.0f}  // Obsidian Mesh
+        {0.34f, 0.44f, 0.68f, 1.0f}, // Obsidian Mesh
+        {0.42f, 0.34f, 0.98f, 1.0f}, // Interactive Ripple
+        {0.14f, 0.92f, 0.78f, 1.0f}, // Audio Vortex Rings
+        {0.20f, 0.86f, 0.98f, 1.0f}  // Synth Horizon Grid
     };
-    int idx = std::clamp(shaderIndex, 0, 7);
+    int idx = std::clamp(shaderIndex, 0, 10);
     outPrim = kPalA[idx];
     outSec = kPalB[idx];
 }
@@ -49,6 +55,13 @@ FluidicWallApp::~FluidicWallApp() {
     RemoveTray();
     taskbar_.Shutdown();
     if (gallery_) gallery_->Close();
+    webWall_.Shutdown();
+    for (auto& em : extraMonitors_) {
+        em->webWall.Shutdown();
+        em->renderer.Shutdown();
+        if (em->hwnd && IsWindow(em->hwnd)) DestroyWindow(em->hwnd);
+    }
+    extraMonitors_.clear();
     renderer_.Shutdown();
 }
 
@@ -112,6 +125,8 @@ bool FluidicWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
             settings_.dockShowSearch = s.dockShowSearch;
             settings_.dockShowClock = s.dockShowClock;
             settings_.dockFollowVideo = s.dockFollowVideo;
+            settings_.dockReserveSpace = s.dockReserveSpace;
+            settings_.activeMonitorTarget = s.activeMonitorTarget;
             settings_.taskbarStyle = s.taskbarStyle;
             settings_.taskbarWidthMode = s.taskbarWidthMode;
             settings_.taskbarOpacity = s.taskbarOpacity;
@@ -217,6 +232,22 @@ void FluidicWallApp::LoadConfig() {
         else if (line.rfind("dockSearch=", 0) == 0) settings_.dockShowSearch = (line.substr(11) == "1");
         else if (line.rfind("dockClock=", 0) == 0) settings_.dockShowClock = (line.substr(10) == "1");
         else if (line.rfind("dockFollow=", 0) == 0) settings_.dockFollowVideo = (line.substr(11) == "1");
+        else if (line.rfind("dockReserve=", 0) == 0) settings_.dockReserveSpace = (line.substr(12) == "1");
+        else if (line.rfind("monTarget=", 0) == 0) settings_.activeMonitorTarget = atoi(line.c_str() + 10);
+        else if (line.rfind("monSlot=", 0) == 0) {
+            std::string v = line.substr(8);
+            auto p1 = v.find('|');
+            auto p2 = (p1 != std::string::npos) ? v.find('|', p1 + 1) : std::string::npos;
+            auto p3 = (p2 != std::string::npos) ? v.find('|', p2 + 1) : std::string::npos;
+            if (p1 != std::string::npos && p2 != std::string::npos && p3 != std::string::npos) {
+                MonitorSlotConfig mc;
+                mc.monitorIndex = atoi(v.substr(0, p1).c_str());
+                mc.kind = static_cast<WallpaperKind>(atoi(v.substr(p1 + 1, p2 - p1 - 1).c_str()));
+                mc.shaderIndex = atoi(v.substr(p2 + 1, p3 - p2 - 1).c_str());
+                mc.mediaPath = Utf8ToWide(v.substr(p3 + 1));
+                if (mc.monitorIndex >= 1) settings_.monitorSlots.push_back(std::move(mc));
+            }
+        }
     }
 }
 
@@ -246,23 +277,127 @@ void FluidicWallApp::SaveConfig() {
     out << "dockSearch=" << (settings_.dockShowSearch ? "1" : "0") << "\n";
     out << "dockClock=" << (settings_.dockShowClock ? "1" : "0") << "\n";
     out << "dockFollow=" << (settings_.dockFollowVideo ? "1" : "0") << "\n";
+    out << "dockReserve=" << (settings_.dockReserveSpace ? "1" : "0") << "\n";
+    out << "monTarget=" << settings_.activeMonitorTarget << "\n";
+    for (const auto& mc : settings_.monitorSlots) {
+        out << "monSlot=" << mc.monitorIndex << "|" << static_cast<int>(mc.kind) << "|"
+            << mc.shaderIndex << "|" << WideToUtf8(mc.mediaPath) << "\n";
+    }
+}
+
+void FluidicWallApp::RebuildMonitorSlots() {
+    auto mons = DesktopHost::EnumMonitors();
+    int total = static_cast<int>(mons.size());
+    std::vector<int> wantIndices;
+    if (total > 1) {
+        for (int i = 1; i < total; i++) {
+            bool hasOverride = false;
+            for (const auto& mc : settings_.monitorSlots) {
+                if (mc.monitorIndex == i) { hasOverride = true; break; }
+            }
+            if (hasOverride || settings_.activeMonitorTarget == -1) wantIndices.push_back(i);
+        }
+    }
+    extraMonitors_.erase(std::remove_if(extraMonitors_.begin(), extraMonitors_.end(),
+        [&](const std::unique_ptr<ExtraMonitorSlot>& s) {
+            if (std::find(wantIndices.begin(), wantIndices.end(), s->monitorIdx) == wantIndices.end()) {
+                s->webWall.Shutdown();
+                s->renderer.Shutdown();
+                if (s->hwnd && IsWindow(s->hwnd)) DestroyWindow(s->hwnd);
+                return true;
+            }
+            return false;
+        }), extraMonitors_.end());
+
+    for (int idx : wantIndices) {
+        ExtraMonitorSlot* found = nullptr;
+        for (auto& em : extraMonitors_) {
+            if (em->monitorIdx == idx) { found = em.get(); break; }
+        }
+        if (!found) {
+            auto em = std::make_unique<ExtraMonitorSlot>();
+            em->monitorIdx = idx;
+            const auto& r = mons[idx].bounds;
+            em->hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                L"FluidicWallDesktopHostWnd", L"FluidicWallMon", WS_POPUP,
+                r.left, r.top, std::max<int>(1, r.right - r.left), std::max<int>(1, r.bottom - r.top),
+                nullptr, nullptr, hInst_, nullptr);
+            if (em->hwnd) {
+                em->host.AttachBehindIcons(em->hwnd, idx);
+                em->renderer.Init(em->hwnd);
+                found = em.get();
+                extraMonitors_.push_back(std::move(em));
+            }
+        } else if (found->hwnd) {
+            found->host.UpdateBounds(found->hwnd, idx);
+            RECT rc{};
+            GetClientRect(found->hwnd, &rc);
+            found->renderer.Resize(rc.right - rc.left, rc.bottom - rc.top);
+            found->webWall.Resize(rc.right - rc.left, rc.bottom - rc.top);
+        }
+        if (!found || !found->hwnd) continue;
+
+        WallpaperKind k = settings_.activeKind;
+        int shIdx = settings_.shaderIndex;
+        std::wstring mPath = settings_.mediaPath;
+        for (const auto& mc : settings_.monitorSlots) {
+            if (mc.monitorIndex == idx) {
+                k = mc.kind;
+                shIdx = mc.shaderIndex;
+                mPath = mc.mediaPath;
+                break;
+            }
+        }
+        RECT rc{};
+        GetClientRect(found->hwnd, &rc);
+        int cw = std::max<int>(1, rc.right - rc.left);
+        int ch = std::max<int>(1, rc.bottom - rc.top);
+        if (k == WallpaperKind::Web && !mPath.empty()) {
+            found->renderer.SetPaused(true);
+            found->webWall.LoadSource(found->hwnd, mPath, cw, ch);
+            found->webWall.SetPaused(settings_.paused || autoPausedByFs_ || found->paused);
+        } else {
+            found->webWall.Shutdown();
+            bool ok = false;
+            if (k == WallpaperKind::Video && !mPath.empty()) ok = found->renderer.LoadVideo(mPath, true);
+            else if ((k == WallpaperKind::Gif || k == WallpaperKind::Image) && !mPath.empty()) ok = found->renderer.LoadImageOrGif(mPath);
+            else if (k == WallpaperKind::Shader && !mPath.empty()) ok = found->renderer.LoadShader(shIdx, mPath);
+            if (!ok) found->renderer.LoadShader(shIdx);
+            found->renderer.SetPaused(settings_.paused || autoPausedByFs_ || found->paused);
+        }
+    }
 }
 
 void FluidicWallApp::ApplyWallpaperSettings() {
     bool loaded = false;
-    if (settings_.activeKind == WallpaperKind::Video && !settings_.mediaPath.empty()) {
-        loaded = renderer_.LoadVideo(settings_.mediaPath, settings_.muteAudio);
-    } else if ((settings_.activeKind == WallpaperKind::Gif || settings_.activeKind == WallpaperKind::Image) && !settings_.mediaPath.empty()) {
-        loaded = renderer_.LoadImageOrGif(settings_.mediaPath);
-    } else if (settings_.activeKind == WallpaperKind::Shader && !settings_.mediaPath.empty()) {
-        loaded = renderer_.LoadShader(settings_.shaderIndex, settings_.mediaPath);
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    int cw = std::max<int>(1, rc.right - rc.left);
+    int ch = std::max<int>(1, rc.bottom - rc.top);
+    if (settings_.activeKind == WallpaperKind::Web && !settings_.mediaPath.empty()) {
+        renderer_.SetPaused(true);
+        loaded = webWall_.LoadSource(hwnd_, settings_.mediaPath, cw, ch);
+    } else {
+        webWall_.Shutdown();
+        if (settings_.activeKind == WallpaperKind::Video && !settings_.mediaPath.empty()) {
+            loaded = renderer_.LoadVideo(settings_.mediaPath, settings_.muteAudio);
+        } else if ((settings_.activeKind == WallpaperKind::Gif || settings_.activeKind == WallpaperKind::Image) && !settings_.mediaPath.empty()) {
+            loaded = renderer_.LoadImageOrGif(settings_.mediaPath);
+        } else if (settings_.activeKind == WallpaperKind::Shader && !settings_.mediaPath.empty()) {
+            loaded = renderer_.LoadShader(settings_.shaderIndex, settings_.mediaPath);
+        }
     }
     if (!loaded) {
+        webWall_.Shutdown();
         settings_.activeKind = WallpaperKind::Shader;
         settings_.mediaPath.clear();
         renderer_.LoadShader(settings_.shaderIndex);
     }
-    renderer_.SetPaused(settings_.paused || autoPausedByFs_);
+    bool pausePrim = settings_.paused || autoPausedByFs_;
+    renderer_.SetPaused(pausePrim || settings_.activeKind == WallpaperKind::Web);
+    webWall_.SetPaused(pausePrim);
+    RebuildMonitorSlots();
     {
         D2D1_COLOR_F wpA{}, wpB{};
         ResolveWallpaperPalette(wpA, wpB);
@@ -322,11 +457,33 @@ void FluidicWallApp::ResolveWallpaperPalette(D2D1_COLOR_F& outPrimary, D2D1_COLO
 // Sample screen colors from the video playback area (exclude dock region)
 // so dock accents follow actual video frame colors when watching videos
 void FluidicWallApp::ApplyLocalWallpaper(const LocalWallpaper& item) {
-    settings_.activeKind = item.kind;
-    settings_.shaderIndex = (item.shaderIndex >= 0) ? item.shaderIndex : 0;
-    settings_.mediaPath = (item.kind == WallpaperKind::Shader && item.shaderIndex >= 0) ? L"" : item.path;
-    settings_.paused = false;
-    ApplyWallpaperSettings();
+    if (settings_.activeMonitorTarget >= 1) {
+        bool updated = false;
+        for (auto& mc : settings_.monitorSlots) {
+            if (mc.monitorIndex == settings_.activeMonitorTarget) {
+                mc.kind = item.kind;
+                mc.shaderIndex = (item.shaderIndex >= 0) ? item.shaderIndex : 0;
+                mc.mediaPath = (item.kind == WallpaperKind::Shader && item.shaderIndex >= 0) ? L"" : item.path;
+                updated = true;
+                break;
+            }
+        }
+        if (!updated) {
+            MonitorSlotConfig mc;
+            mc.monitorIndex = settings_.activeMonitorTarget;
+            mc.kind = item.kind;
+            mc.shaderIndex = (item.shaderIndex >= 0) ? item.shaderIndex : 0;
+            mc.mediaPath = (item.kind == WallpaperKind::Shader && item.shaderIndex >= 0) ? L"" : item.path;
+            settings_.monitorSlots.push_back(std::move(mc));
+        }
+        RebuildMonitorSlots();
+    } else {
+        settings_.activeKind = item.kind;
+        settings_.shaderIndex = (item.shaderIndex >= 0) ? item.shaderIndex : 0;
+        settings_.mediaPath = (item.kind == WallpaperKind::Shader && item.shaderIndex >= 0) ? L"" : item.path;
+        settings_.paused = false;
+        ApplyWallpaperSettings();
+    }
     SaveConfig();
     OnCheckState();
     if (gallery_) gallery_->UpdateSettingsSnapshot(settings_, autoPausedByFs_, autoPauseReason_);
@@ -556,14 +713,35 @@ void FluidicWallApp::OnTick() {
     if (taskbar_.NeedsFastAnimation() || taskbar_.NeedsAnimation()) {
         taskbar_.RenderTick();
     }
-    if (!(settings_.paused || autoPausedByFs_) && renderer_.CurrentKind() != WallpaperKind::Image) {
+    if (!(settings_.paused || autoPausedByFs_)) {
         D2D1_COLOR_F syncA{}, syncB{};
         float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
         taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
-        renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
-        renderer_.RenderTick();
+        if (settings_.activeKind == WallpaperKind::Web) {
+            POINT cur{};
+            GetCursorPos(&cur);
+            float cx = static_cast<float>(cur.x) / std::max(1, GetSystemMetrics(SM_CXSCREEN));
+            float cy = static_cast<float>(cur.y) / std::max(1, GetSystemMetrics(SM_CYSCREEN));
+            webWall_.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, cx, cy);
+        } else if (renderer_.CurrentKind() != WallpaperKind::Image) {
+            renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
+            renderer_.RenderTick();
+        }
+        for (auto& em : extraMonitors_) {
+            if (em->paused) continue;
+            if (em->webWall.IsActive()) {
+                em->webWall.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, 0.5f, 0.5f);
+            } else if (em->renderer.CurrentKind() != WallpaperKind::Image) {
+                em->renderer.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
+                em->renderer.RenderTick();
+            }
+        }
     }
-    bool shouldFast = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image))
+    bool wantExtra = false;
+    for (const auto& em : extraMonitors_) {
+        if (!em->paused && (em->webWall.IsActive() || em->renderer.CurrentKind() != WallpaperKind::Image)) { wantExtra = true; break; }
+    }
+    bool shouldFast = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || wantExtra))
                    || taskbar_.NeedsFastAnimation();
     if (shouldFast) SetFastTimer(true);
 }
@@ -572,27 +750,41 @@ void FluidicWallApp::OnCheckState() {
     SYSTEM_POWER_STATUS sps{};
     onBattery_ = (GetSystemPowerStatus(&sps) && sps.ACLineStatus == 0);
     if (hwnd_ && !GetParent(hwnd_)) {
-        host_.AttachBehindIcons(hwnd_);
+        host_.AttachBehindIcons(hwnd_, 0);
     }
     std::wstring reason;
-    bool fs = host_.ShouldPauseWallpaper(hwnd_, settings_.pauseRule, &reason);
+    bool fs = host_.ShouldPauseWallpaper(hwnd_, settings_.pauseRule, &reason, 0);
     if (!fs && settings_.autoPauseBattery && onBattery_) {
         fs = true;
         reason = L"Battery Saver";
     }
 
-    bool fsOnly = (settings_.pauseRule == 1) ? fs : host_.ShouldPauseWallpaper(hwnd_, 1, nullptr);
+    bool fsOnly = (settings_.pauseRule == 1) ? fs : host_.ShouldPauseWallpaper(hwnd_, 1, nullptr, 0);
     if (fs != autoPausedByFs_ || (fs && reason != autoPauseReason_)) {
         autoPausedByFs_ = fs;
         autoPauseReason_ = fs ? reason : L"";
-        renderer_.SetPaused(settings_.paused || autoPausedByFs_);
+        renderer_.SetPaused(settings_.paused || autoPausedByFs_ || settings_.activeKind == WallpaperKind::Web);
+        webWall_.SetPaused(settings_.paused || autoPausedByFs_);
         if (gallery_ && gallery_->IsOpen()) {
             gallery_->UpdateSettingsSnapshot(settings_, autoPausedByFs_, autoPauseReason_);
         }
     }
+    for (auto& em : extraMonitors_) {
+        bool eFs = em->host.ShouldPauseWallpaper(em->hwnd, settings_.pauseRule, nullptr, em->monitorIdx);
+        bool eff = settings_.paused || eFs || (settings_.autoPauseBattery && onBattery_);
+        if (eff != em->paused) {
+            em->paused = eff;
+            em->renderer.SetPaused(eff || em->webWall.IsActive());
+            em->webWall.SetPaused(eff);
+        }
+    }
     taskbar_.UpdateState(fsOnly, settings_.paused || autoPausedByFs_);
 
-    bool shouldAnimate = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image))
+    bool wantExtra = false;
+    for (const auto& em : extraMonitors_) {
+        if (!em->paused && (em->webWall.IsActive() || em->renderer.CurrentKind() != WallpaperKind::Image)) { wantExtra = true; break; }
+    }
+    bool shouldAnimate = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || wantExtra))
                       || taskbar_.NeedsFastAnimation();
     SetFastTimer(shouldAnimate);
 }
@@ -614,7 +806,7 @@ int FluidicWallApp::Run() {
             if (!fastTimer_) continue;
             tickCount_++;
             bool wantTb = taskbar_.NeedsFastAnimation();
-            bool wantWp = !(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image);
+            bool wantWp = !(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || !extraMonitors_.empty());
             if (!wantTb && !wantWp) {
                 SetFastTimer(false);
                 continue;
@@ -628,8 +820,25 @@ int FluidicWallApp::Run() {
                 D2D1_COLOR_F syncA{}, syncB{};
                 float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
                 taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
-                renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
-                presented = renderer_.RenderTick();
+                if (settings_.activeKind == WallpaperKind::Web) {
+                    POINT cur{};
+                    GetCursorPos(&cur);
+                    float cx = static_cast<float>(cur.x) / std::max(1, GetSystemMetrics(SM_CXSCREEN));
+                    float cy = static_cast<float>(cur.y) / std::max(1, GetSystemMetrics(SM_CYSCREEN));
+                    webWall_.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, cx, cy);
+                } else if (renderer_.CurrentKind() != WallpaperKind::Image) {
+                    renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
+                    presented = renderer_.RenderTick();
+                }
+                for (auto& em : extraMonitors_) {
+                    if (em->paused) continue;
+                    if (em->webWall.IsActive()) {
+                        em->webWall.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, 0.5f, 0.5f);
+                    } else if (em->renderer.CurrentKind() != WallpaperKind::Image) {
+                        em->renderer.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
+                        em->renderer.RenderTick();
+                    }
+                }
             }
             if (!presented) {
                 auto t0 = std::chrono::steady_clock::now();
@@ -674,10 +883,12 @@ LRESULT FluidicWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED: {
-            host_.UpdateBounds(hwnd_);
+            host_.UpdateBounds(hwnd_, 0);
             RECT rc{};
             GetClientRect(hwnd_, &rc);
             renderer_.Resize(rc.right - rc.left, rc.bottom - rc.top);
+            webWall_.Resize(rc.right - rc.left, rc.bottom - rc.top);
+            RebuildMonitorSlots();
             {
                 D2D1_COLOR_F wpA{}, wpB{};
                 ResolveWallpaperPalette(wpA, wpB);
@@ -713,6 +924,7 @@ LRESULT FluidicWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if (gallery_) gallery_->UpdateSettingsSnapshot(settings_, autoPausedByFs_, autoPauseReason_);
                     break;
                 case CMD_NEXT_SHADER:
+                    webWall_.Shutdown();
                     settings_.activeKind = WallpaperKind::Shader;
                     settings_.mediaPath.clear();
                     settings_.shaderIndex = (settings_.shaderIndex + 1) % VideoShaderRenderer::BuiltinShaderCount();
@@ -751,6 +963,13 @@ LRESULT FluidicWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
 
         case WM_DESTROY:
+            webWall_.Shutdown();
+            for (auto& em : extraMonitors_) {
+                em->webWall.Shutdown();
+                em->renderer.Shutdown();
+                if (em->hwnd && IsWindow(em->hwnd)) DestroyWindow(em->hwnd);
+            }
+            extraMonitors_.clear();
             taskbar_.Shutdown();
             PostQuitMessage(0);
             return 0;

@@ -499,6 +499,90 @@ constexpr UINT CMD_DOCK_CLOSE_ALL = 4112;
 constexpr UINT CMD_DOCK_PIN = 4113;
 constexpr UINT CMD_DOCK_VOL_MIXER = 4114;
 constexpr UINT CMD_DOCK_DATETIME = 4115;
+constexpr UINT CMD_DOCK_TRAY_WIN = 4116;
+constexpr UINT CMD_DOCK_TRAY_APP_BASE = 4200;
+constexpr UINT CMD_DOCK_JUMPLIST_BASE = 4400;
+constexpr UINT WM_DOCK_APPBAR = WM_APP + 212;
+
+bool ParseHexColor(const std::string& hex, D2D1_COLOR_F& out) {
+    if (hex.empty()) return false;
+    std::string s = (hex[0] == '#') ? hex.substr(1) : hex;
+    if (s.size() != 6) return false;
+    unsigned v = static_cast<unsigned>(strtoul(s.c_str(), nullptr, 16));
+    out = D2D1::ColorF(((v >> 16) & 0xFF) / 255.0f, ((v >> 8) & 0xFF) / 255.0f, (v & 0xFF) / 255.0f, 1.0f);
+    return true;
+}
+
+struct JumpListItem {
+    std::wstring label;
+    std::wstring targetPath;
+};
+
+std::vector<JumpListItem> CollectAppJumpList(const std::wstring& exePath, const std::wstring& title) {
+    std::vector<JumpListItem> out;
+    wchar_t appData[MAX_PATH]{};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) return out;
+    std::wstring recDir = std::wstring(appData) + L"\\Microsoft\\Windows\\Recent";
+    std::wstring base = exePath;
+    auto sl = base.find_last_of(L"\\/");
+    if (sl != std::wstring::npos) base = base.substr(sl + 1);
+    for (auto& c : base) c = towlower(c);
+    std::wstring lowTitle = title;
+    for (auto& c : lowTitle) c = towlower(c);
+
+    bool isExplorer = (base == L"explorer.exe" || lowTitle.find(L"explorer") != std::wstring::npos);
+    bool isBrowser = (base == L"brave.exe" || base == L"chrome.exe" || base == L"msedge.exe" || base == L"firefox.exe");
+    bool isCode = (base == L"code.exe" || base == L"antigravity ide.exe" || base == L"cursor.exe" || base == L"notepad.exe" || base == L"notepad++.exe");
+    bool isMedia = (base == L"vlc.exe" || base == L"mpv.exe" || base == L"potplayermini64.exe" || base == L"wmplayer.exe");
+
+    struct Found { WIN32_FIND_DATAW fd; std::wstring lnk; std::wstring tgt; };
+    std::vector<Found> cands;
+    WIN32_FIND_DATAW fd{};
+    HANDLE hf = FindFirstFileW((recDir + L"\\*.lnk").c_str(), &fd);
+    if (hf == INVALID_HANDLE_VALUE) return out;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::wstring lnk = recDir + L"\\" + fd.cFileName;
+        ComPtr<IShellLinkW> psl;
+        std::wstring tgt;
+        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(psl.Put()))) && psl) {
+            ComPtr<IPersistFile> ppf;
+            if (SUCCEEDED(psl->QueryInterface(IID_PPV_ARGS(ppf.Put()))) && ppf && SUCCEEDED(ppf->Load(lnk.c_str(), STGM_READ))) {
+                wchar_t tb[MAX_PATH]{};
+                if (SUCCEEDED(psl->GetPath(tb, MAX_PATH, nullptr, SLGP_RAWPATH))) tgt = tb;
+            }
+        }
+        if (tgt.empty()) continue;
+        DWORD attr = GetFileAttributesW(tgt.c_str());
+        if (attr == INVALID_FILE_ATTRIBUTES) continue;
+        bool isDir = ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
+        auto dot = tgt.find_last_of(L'.');
+        std::wstring ext = (dot == std::wstring::npos) ? L"" : tgt.substr(dot);
+        for (auto& c : ext) c = towlower(c);
+
+        bool match = false;
+        if (isExplorer && isDir) match = true;
+        else if (isBrowser && (ext == L".pdf" || ext == L".html" || ext == L".htm" || ext == L".svg" || ext == L".webp")) match = true;
+        else if (isCode && (isDir || ext == L".cpp" || ext == L".hpp" || ext == L".py" || ext == L".ts" || ext == L".js" || ext == L".json" || ext == L".md" || ext == L".txt" || ext == L".ps1")) match = true;
+        else if (isMedia && (ext == L".mp4" || ext == L".mkv" || ext == L".webm" || ext == L".mp3" || ext == L".wav" || ext == L".flac")) match = true;
+        if (match) cands.push_back({fd, lnk, tgt});
+    } while (FindNextFileW(hf, &fd) && cands.size() < 40);
+    FindClose(hf);
+
+    std::sort(cands.begin(), cands.end(), [](const Found& a, const Found& b) {
+        return CompareFileTime(&a.fd.ftLastWriteTime, &b.fd.ftLastWriteTime) > 0;
+    });
+    for (const auto& f : cands) {
+        std::wstring nm = f.fd.cFileName;
+        if (nm.size() > 4) nm.resize(nm.size() - 4);
+        if (nm.size() > 42) nm = nm.substr(0, 41) + L"\u2026";
+        bool dup = false;
+        for (const auto& e : out) if (_wcsicmp(e.targetPath.c_str(), f.tgt.c_str()) == 0) { dup = true; break; }
+        if (!dup) out.push_back({nm, f.tgt});
+        if (out.size() >= 6) break;
+    }
+    return out;
+}
 constexpr int HOTKEY_DOCK_PEEK = 101;
 constexpr int HOTKEY_DOCK_FLIP = 102;
 constexpr DWORD kDwmUseImmersiveDarkMode = 20;
@@ -1375,6 +1459,40 @@ bool TaskbarStyler::Init(HINSTANCE hInst, std::function<void()> onOpenFluidicWal
     });
 
     LoadDockOrder();
+
+    // Seed documented user-editable theme.json & plugins folder templates once if missing
+    std::wstring dataDir = GetWallDataDir();
+    std::wstring themePath = dataDir + L"\\theme.json";
+    if (GetFileAttributesW(themePath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::ofstream tout(WideToUtf8(themePath), std::ios::binary | std::ios::trunc);
+        if (tout.is_open()) {
+            tout << "{\n"
+                    "  \"enabled\": false,\n"
+                    "  \"accentA\": \"#2EE0C8\",\n"
+                    "  \"accentB\": \"#6185F5\",\n"
+                    "  \"opacity\": 0.90,\n"
+                    "  \"cornerRadius\": 22,\n"
+                    "  \"glow\": true\n"
+                    "}\n";
+        }
+    }
+    std::wstring plugDir = dataDir + L"\\plugins";
+    CreateDirectoryW(plugDir.c_str(), nullptr);
+    std::wstring samplePlug = plugDir + L"\\github_shortcut.json";
+    if (GetFileAttributesW(samplePlug.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::ofstream pout(WideToUtf8(samplePlug), std::ios::binary | std::ios::trunc);
+        if (pout.is_open()) {
+            pout << "{\n"
+                    "  \"enabled\": false,\n"
+                    "  \"id\": \"gh_home\",\n"
+                    "  \"title\": \"GitHub\",\n"
+                    "  \"badge\": \"GH\",\n"
+                    "  \"command\": \"https://github.com\",\n"
+                    "  \"args\": \"\"\n"
+                    "}\n";
+        }
+    }
+    LoadUserThemeJson();
     return hwnd_ != nullptr;
 }
 
@@ -1433,7 +1551,163 @@ void TaskbarStyler::SetStockHidden(bool hide) {
     }
 }
 
+void TaskbarStyler::SyncWorkAreaAppBar(bool wantReserve) {
+    if (!hwnd_ || !IsWindow(hwnd_)) return;
+    if (!wantReserve) {
+        if (appBarRegistered_) {
+            APPBARDATA abd{};
+            abd.cbSize = sizeof(abd);
+            abd.hWnd = hwnd_;
+            SHAppBarMessage(ABM_REMOVE, &abd);
+            appBarRegistered_ = false;
+            lastAppBarEdge_ = -1;
+            lastAppBarRect_ = {};
+        }
+        return;
+    }
+
+    MONITORINFO mi = GetDockMonitorInfo(hwnd_);
+    float dpiScale = std::max(1.0f, static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f);
+    float icoBase = (settings_.dockIconSize == 0) ? 28.0f : ((settings_.dockIconSize == 2) ? 42.0f : 34.0f);
+    float barThick = icoBase + 18.0f;
+    float edgePad = (settings_.dockShape == 3) ? 0.0f : 8.0f;
+    int reservePx = static_cast<int>(std::lround((barThick + edgePad + 4.0f) * dpiScale));
+
+    UINT edge = ABE_BOTTOM;
+    RECT rc = mi.rcMonitor;
+    if (settings_.dockPosition == 1) { edge = ABE_TOP; rc.bottom = rc.top + reservePx; }
+    else if (settings_.dockPosition == 2) { edge = ABE_LEFT; rc.right = rc.left + reservePx; }
+    else if (settings_.dockPosition == 3) { edge = ABE_RIGHT; rc.left = rc.right - reservePx; }
+    else { edge = ABE_BOTTOM; rc.top = rc.bottom - reservePx; }
+
+    if (appBarRegistered_ && lastAppBarEdge_ == static_cast<int>(edge) && EqualRect(&lastAppBarRect_, &rc)) {
+        return;
+    }
+    APPBARDATA abd{};
+    abd.cbSize = sizeof(abd);
+    abd.hWnd = hwnd_;
+    abd.uCallbackMessage = WM_DOCK_APPBAR;
+    abd.uEdge = edge;
+    abd.rc = rc;
+    if (!appBarRegistered_) {
+        SHAppBarMessage(ABM_NEW, &abd);
+        appBarRegistered_ = true;
+    }
+    SHAppBarMessage(ABM_QUERYPOS, &abd);
+    if (edge == ABE_BOTTOM) abd.rc.top = abd.rc.bottom - reservePx;
+    else if (edge == ABE_TOP) abd.rc.bottom = abd.rc.top + reservePx;
+    else if (edge == ABE_LEFT) abd.rc.right = abd.rc.left + reservePx;
+    else if (edge == ABE_RIGHT) abd.rc.left = abd.rc.right - reservePx;
+    SHAppBarMessage(ABM_SETPOS, &abd);
+    lastAppBarEdge_ = static_cast<int>(edge);
+    lastAppBarRect_ = abd.rc;
+}
+
+void TaskbarStyler::LoadUserThemeJson() {
+    auto now = std::chrono::steady_clock::now();
+    if (userTheme_.lastCheck.time_since_epoch().count() != 0 &&
+        now - userTheme_.lastCheck < std::chrono::milliseconds(1500)) {
+        return;
+    }
+    userTheme_.lastCheck = now;
+    std::wstring tp = GetWallDataDir() + L"\\theme.json";
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!GetFileAttributesExW(tp.c_str(), GetFileExInfoStandard, &fad)) return;
+    if (fad.ftLastWriteTime.dwLowDateTime == userTheme_.mtime.dwLowDateTime &&
+        fad.ftLastWriteTime.dwHighDateTime == userTheme_.mtime.dwHighDateTime) {
+        return;
+    }
+    userTheme_.mtime = fad.ftLastWriteTime;
+    std::ifstream in(WideToUtf8(tp), std::ios::binary);
+    if (!in.is_open()) return;
+    std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    JsonVal j = ParseJson(raw);
+    userTheme_.enabled = j.BoolVal("enabled", false);
+    userTheme_.hasA = ParseHexColor(j.StrVal("accentA"), userTheme_.accentA);
+    userTheme_.hasB = ParseHexColor(j.StrVal("accentB"), userTheme_.accentB);
+    userTheme_.opacityMul = -1.0f;
+    if (auto* ov = j.Get("opacity")) if (ov->type == JsonVal::Num) userTheme_.opacityMul = std::clamp(static_cast<float>(ov->num), 0.25f, 1.4f);
+    userTheme_.radius = -1.0f;
+    if (auto* rv = j.Get("cornerRadius")) if (rv->type == JsonVal::Num) userTheme_.radius = std::clamp(static_cast<float>(rv->num), 0.0f, 36.0f);
+    userTheme_.glowOverride = -1;
+    if (auto* gv = j.Get("glow")) if (gv->type == JsonVal::Bool) userTheme_.glowOverride = gv->b ? 1 : 0;
+}
+
+void TaskbarStyler::ShowTrayAppsMenu(float fx, float fy) {
+    struct TrayApp { std::wstring label; HWND hwnd; DWORD pid; };
+    std::vector<TrayApp> trayApps;
+    std::vector<DWORD> seenPids;
+
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* list = reinterpret_cast<std::vector<TrayApp>*>(lp);
+        wchar_t cls[128]{};
+        GetClassNameW(h, cls, 127);
+        if (_wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0 ||
+            _wcsicmp(cls, L"Shell_TrayWnd") == 0 || _wcsicmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicWallDockWnd") == 0 || _wcsicmp(cls, L"FluidicWallDesktopHostWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicIslandStageWnd") == 0 || _wcsicmp(cls, L"FluidicWallQuickWnd") == 0 ||
+            _wcsicmp(cls, L"FluidicWallPreviewWnd") == 0) {
+            return TRUE;
+        }
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (!pid) return TRUE;
+        wchar_t ep[MAX_PATH]{};
+        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!hp) return TRUE;
+        DWORD sz = MAX_PATH;
+        BOOL gotPath = QueryFullProcessImageNameW(hp, 0, ep, &sz);
+        CloseHandle(hp);
+        if (!gotPath) return TRUE;
+        std::wstring base = ExeBaseLower(ep);
+        if (base.empty() || base == L"explorer.exe" || base == L"searchhost.exe" ||
+            base == L"startmenuexperiencehost.exe" || base == L"shellexperiencehost.exe" ||
+            base == L"textinputhost.exe" || base == L"widgets.exe" || base == L"lockapp.exe" ||
+            base == L"applicationframehost.exe" || base == L"dwm.exe" || base == L"ctfmon.exe") {
+            return TRUE;
+        }
+        if (IsWindowVisible(h) && !(GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return TRUE;
+
+        wchar_t wt[128]{};
+        GetWindowTextW(h, wt, 127);
+        if (wt[0] == L'\0') {
+            auto dot = base.rfind(L'.');
+            std::wstring nm = (dot != std::wstring::npos) ? base.substr(0, dot) : base;
+            if (!nm.empty()) nm[0] = towupper(nm[0]);
+            wcsncpy_s(wt, nm.c_str(), 127);
+        }
+        for (const auto& ex : *list) if (ex.pid == pid) return TRUE;
+        std::wstring lbl = wt;
+        if (lbl.size() > 36) lbl = lbl.substr(0, 35) + L"\u2026";
+        list->push_back({lbl, h, pid});
+        return list->size() < 18;
+    }, reinterpret_cast<LPARAM>(&trayApps));
+
+    HMENU m = CreatePopupMenu();
+    AppendMenuW(m, MF_STRING, CMD_DOCK_TRAY_WIN, L"Open Windows System Tray (Win+B)");
+    if (!trayApps.empty()) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    for (size_t k = 0; k < trayApps.size(); k++) {
+        AppendMenuW(m, MF_STRING, CMD_DOCK_TRAY_APP_BASE + static_cast<UINT>(k), trayApps[k].label.c_str());
+    }
+    POINT pt{static_cast<LONG>(fx * dpi_) + winX_, static_cast<LONG>(fy * dpi_) + winY_};
+    SetForegroundWindow(hwnd_);
+    UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(m);
+
+    if (cmd == CMD_DOCK_TRAY_WIN) {
+        SetStockHidden(false);
+        Sleep(40);
+        SendWinCombo('B');
+    } else if (cmd >= CMD_DOCK_TRAY_APP_BASE && cmd < CMD_DOCK_TRAY_APP_BASE + trayApps.size()) {
+        size_t idx = cmd - CMD_DOCK_TRAY_APP_BASE;
+        HWND tgt = trayApps[idx].hwnd;
+        ForceForegroundWindow(tgt);
+        SettleLaunchFocusAsync(trayApps[idx].pid, trayApps[idx].label, GetForegroundWindow());
+    }
+}
+
 void TaskbarStyler::Shutdown() {
+    SyncWorkAreaAppBar(false);
     StopMediaMonitor();
     if (waveSyncView_) {
         UnmapViewOfFile(waveSyncView_);
@@ -2117,10 +2391,21 @@ void TaskbarStyler::DrawStatusIcons(float leftX, float cy, bool vertical, bool i
     float bx = vertical ? (leftX + 30.0f) : (leftX + 56.0f);
 
     if (vertical) {
+        trayChevronRect_ = {};
         wifiRect_ = {nx - 8.0f, cy - 9.0f, nx + 8.0f, cy + 9.0f};
         volRect_ = {vx - 6.0f, cy - 9.0f, vx + 7.0f, cy + 9.0f};
         batRect_ = hasBat_ ? D2D1_RECT_F{bx - 2.0f, cy - 9.0f, bx + 16.0f, cy + 9.0f} : D2D1_RECT_F{};
     } else {
+        trayChevronRect_ = {leftX - 18.0f, cy - 13.0f, leftX - 2.0f, cy + 13.0f};
+        if (statusSubHover_ == 5) {
+            brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.14f));
+            rt_->FillRoundedRectangle(D2D1::RoundedRect(trayChevronRect_, 5.0f, 5.0f), brush_.Get());
+        }
+        float tcx = (trayChevronRect_.left + trayChevronRect_.right) * 0.5f;
+        brush_->SetColor(D2D1::ColorF(1, 1, 1, statusSubHover_ == 5 ? 0.98f : 0.72f));
+        rt_->DrawLine({tcx - 3.6f, cy + 1.8f}, {tcx, cy - 2.2f}, brush_.Get(), 1.55f, roundStroke_.Get());
+        rt_->DrawLine({tcx, cy - 2.2f}, {tcx + 3.6f, cy + 1.8f}, brush_.Get(), 1.55f, roundStroke_.Get());
+
         wifiRect_ = {leftX - 1.0f, cy - 13.0f, leftX + 25.0f, cy + 13.0f};
         volRect_ = {leftX + 26.0f, cy - 13.0f, leftX + 47.0f, cy + 13.0f};
         batRect_ = hasBat_ ? D2D1_RECT_F{leftX + 49.0f, cy - 13.0f, leftX + 109.0f, cy + 13.0f} : D2D1_RECT_F{};
@@ -2406,6 +2691,7 @@ void TaskbarStyler::ApplySettings(const WallSettings& settings, D2D1_COLOR_F ada
         quickPanel_.Close();
         HidePreview();
         EndGhostPeek();
+        SyncWorkAreaAppBar(false);
         SetStockHidden(false);
         SetStockAutoHide(false);
         ShowWindow(hwnd_, SW_HIDE);
@@ -2418,12 +2704,14 @@ void TaskbarStyler::ApplySettings(const WallSettings& settings, D2D1_COLOR_F ada
         quickPanel_.Close();
         HidePreview();
         EndGhostPeek();
+        SyncWorkAreaAppBar(false);
         ShowWindow(hwnd_, SW_HIDE);
         return;
     }
 
     RebuildDockItems();
     PollSystemStatus(true);
+    SyncWorkAreaAppBar(settings_.dockReserveSpace);
     posSyncNeeded_ = true;
     RenderDock(HiResAnimSec());
 }
@@ -2620,11 +2908,13 @@ void TaskbarStyler::UpdateState(bool fullscreenCovered, bool pausedAnim) {
             quickPanel_.Close();
             HidePreview();
             EndGhostPeek();
+            SyncWorkAreaAppBar(false);
             ShowWindow(hwnd_, SW_HIDE);
             return;
         } else {
             // Exiting fullscreen — bring the dock back
             posSyncNeeded_ = true;
+            SyncWorkAreaAppBar(settings_.dockReserveSpace);
             ShowWindow(hwnd_, SW_SHOWNA);
         }
     }
@@ -3298,6 +3588,49 @@ void TaskbarStyler::RebuildDockItems() {
     std::unordered_map<std::wstring, size_t> pinnedByExe;
     std::unordered_map<std::wstring, size_t> pinnedByTitle;
     std::unordered_map<std::wstring, size_t> pinnedByPkg;
+    std::vector<std::wstring> unpinnedCustom;
+    {
+        std::wstring pinTxt = GetWallDataDir() + L"\\dock_pins.txt";
+        std::ifstream pinIn(WideToUtf8(pinTxt), std::ios::binary);
+        std::string line;
+        while (std::getline(pinIn, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.size() < 2) continue;
+            if (line[0] == '-') {
+                unpinnedCustom.push_back(LowerStr(Utf8ToWide(line.substr(1))));
+            } else if (line[0] == '+') {
+                std::string rest = line.substr(1);
+                auto p1 = rest.find('|');
+                auto p2 = (p1 != std::string::npos) ? rest.find('|', p1 + 1) : std::string::npos;
+                if (p1 != std::string::npos && p2 != std::string::npos) {
+                    std::wstring sk = LowerStr(Utf8ToWide(rest.substr(0, p1)));
+                    std::wstring ttl = Utf8ToWide(rest.substr(p1 + 1, p2 - p1 - 1));
+                    std::wstring lp = Utf8ToWide(rest.substr(p2 + 1));
+                    if (!sk.empty() && !lp.empty()) {
+                        DockItem d;
+                        d.kind = DockItem::Kind::App;
+                        d.id = L"cpin:" + sk;
+                        d.sortKey = sk;
+                        d.title = ttl.empty() ? sk : ttl;
+                        d.launchPath = lp;
+                        d.pinned = true;
+                        d.hoverAnim = prevHov[d.id];
+                        auto cmIt = prevCurMain.find(d.sortKey);
+                        if (cmIt != prevCurMain.end()) d.curMain = cmIt->second;
+                        d.icon = ExtractIconForWindow(nullptr, lp);
+                        std::wstring base = ExeBaseLower(lp);
+                        if (!base.empty()) pinnedByExe[base] = appItems.size();
+                        pinnedByTitle[LowerStr(d.title)] = appItems.size();
+                        appItems.push_back(std::move(d));
+                    }
+                }
+            }
+        }
+    }
+    auto isUnpinnedCustom = [&](const std::wstring& sk) {
+        std::wstring low = LowerStr(sk);
+        return std::find(unpinnedCustom.begin(), unpinnedCustom.end(), low) != unpinnedCustom.end();
+    };
     wchar_t appData[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) {
         std::wstring pinDir = std::wstring(appData) + L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar";
@@ -3424,6 +3757,7 @@ void TaskbarStyler::RebuildDockItems() {
                         d.kind = DockItem::Kind::App;
                         d.id = cacheKey;
                         d.sortKey = L"aumid:" + LowerStr(aumid);
+                        if (isUnpinnedCustom(d.sortKey)) continue;
                         d.title = title;
                         d.launchPath = appsPath;
                         d.pinned = true;
@@ -3440,6 +3774,43 @@ void TaskbarStyler::RebuildDockItems() {
                 }
             }
             RegCloseKey(hk);
+        }
+    }
+
+    // 3c. User Dock Plugins (%LOCALAPPDATA%\FluidicWall\plugins\*.json)
+    {
+        std::wstring plugDir = GetWallDataDir() + L"\\plugins";
+        WIN32_FIND_DATAW pfd{};
+        HANDLE ph = FindFirstFileW((plugDir + L"\\*.json").c_str(), &pfd);
+        if (ph != INVALID_HANDLE_VALUE) {
+            do {
+                if (pfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                std::wstring fp = plugDir + L"\\" + pfd.cFileName;
+                std::ifstream pin(WideToUtf8(fp), std::ios::binary);
+                if (!pin.is_open()) continue;
+                std::string raw((std::istreambuf_iterator<char>(pin)), std::istreambuf_iterator<char>());
+                JsonVal pj = ParseJson(raw);
+                if (!pj.BoolVal("enabled", false)) continue;
+                std::string pid = pj.StrVal("id", WideToUtf8(pfd.cFileName));
+                std::string cmd = pj.StrVal("command");
+                if (cmd.empty()) continue;
+                DockItem d;
+                d.kind = DockItem::Kind::App;
+                d.isPlugin = true;
+                d.pinned = true;
+                d.id = L"plugin:" + Utf8ToWide(pid);
+                d.sortKey = d.id;
+                d.title = Utf8ToWide(pj.StrVal("title", pid));
+                d.pluginBadge = Utf8ToWide(pj.StrVal("badge", "PL"));
+                if (d.pluginBadge.size() > 3) d.pluginBadge.resize(3);
+                d.launchPath = Utf8ToWide(cmd);
+                d.launchArgs = Utf8ToWide(pj.StrVal("args"));
+                d.hoverAnim = prevHov[d.id];
+                auto cmIt = prevCurMain.find(d.sortKey);
+                if (cmIt != prevCurMain.end()) d.curMain = cmIt->second;
+                appItems.push_back(std::move(d));
+            } while (FindNextFileW(ph, &pfd));
+            FindClose(ph);
         }
     }
 
@@ -3742,6 +4113,7 @@ void TaskbarStyler::RenderDock(float animSec) {
         else if (volRect_.right > volRect_.left && PtInRectF(volRect_, mousePt_.x, mousePt_.y)) statusSubHover_ = 2;
         else if (batRect_.right > batRect_.left && PtInRectF(batRect_, mousePt_.x, mousePt_.y)) statusSubHover_ = 3;
         else if (clockTextRect_.right > clockTextRect_.left && PtInRectF(clockTextRect_, mousePt_.x, mousePt_.y)) statusSubHover_ = 4;
+        else if (trayChevronRect_.right > trayChevronRect_.left && PtInRectF(trayChevronRect_, mousePt_.x, mousePt_.y)) statusSubHover_ = 5;
     }
 
     hoveredIdx_ = -1;
@@ -3763,8 +4135,9 @@ void TaskbarStyler::RenderDock(float animSec) {
     }
 
     PollSystemStatus(false);
+    LoadUserThemeJson();
     float clockSpan = vertical ? (clkIdx.empty() ? 0.0f : 72.0f)
-                               : (clkIdx.empty() ? 0.0f : (hasBat_ ? 236.0f : 200.0f));
+                               : (clkIdx.empty() ? 0.0f : (hasBat_ ? 256.0f : 220.0f));
     if (vertical || clkIdx.empty()) {
         peekRect_ = {};
         clockTextRect_ = {};
@@ -3846,6 +4219,14 @@ void TaskbarStyler::RenderDock(float animSec) {
     }
 
     const float* liveSpec = (styleInfo.liquidGlass && audioBlend_ > 0.005f) ? uiSpectrum_.data() : nullptr;
+    bool effGlow = settings_.taskbarGlow;
+    if (userTheme_.enabled) {
+        if (userTheme_.hasA) liveAccA = userTheme_.accentA;
+        if (userTheme_.hasB) liveAccB = userTheme_.accentB;
+        if (userTheme_.opacityMul > 0.0f) opMul = userTheme_.opacityMul;
+        if (userTheme_.radius >= 0.0f && settings_.dockShape != 3) rad = userTheme_.radius;
+        if (userTheme_.glowOverride >= 0) effGlow = (userTheme_.glowOverride != 0);
+    }
     PublishWaveSyncShared(liveAccA, liveAccB, cachedMediaPlaying_, styleInfo.liquidGlass);
 
     if (settings_.dockShape == 1) {
@@ -3894,21 +4275,21 @@ void TaskbarStyler::RenderDock(float animSec) {
 
         if (!appIdx.empty()) {
             DrawShapeContainer(rt_.Get(), d2d_.Get(), brush_.Get(), appPill, settings_.taskbarStyle, settings_.dockShape,
-                               rad, opMul, settings_.taskbarGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_, spanPtr);
+                               rad, opMul, effGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_, spanPtr);
             islandRects_.push_back(appPill);
             assignLinear(appIdx, appStart, crossCenter, vertical);
         }
 
         if (hasSysPill) {
             DrawShapeContainer(rt_.Get(), d2d_.Get(), brush_.Get(), sysPill, settings_.taskbarStyle, settings_.dockShape,
-                               rad, opMul, settings_.taskbarGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_, spanPtr);
+                               rad, opMul, effGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_, spanPtr);
             islandRects_.push_back(sysPill);
             assignLinear(sysIdx, sx0 + 7.0f, crossCenter, vertical);
         }
 
         if (hasClkPill) {
             DrawShapeContainer(rt_.Get(), d2d_.Get(), brush_.Get(), clkPill, settings_.taskbarStyle, settings_.dockShape,
-                               rad, opMul, settings_.taskbarGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_, spanPtr);
+                               rad, opMul, effGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_, spanPtr);
             islandRects_.push_back(clkPill);
             items_[clkIdx[0]].hitRect = clkPill;
         }
@@ -3916,7 +4297,7 @@ void TaskbarStyler::RenderDock(float animSec) {
         // Full Edge-to-Edge Bar
         D2D1_RECT_F fullBar = makeBarRect(0.0f, barMain);
         DrawShapeContainer(rt_.Get(), d2d_.Get(), brush_.Get(), fullBar, settings_.taskbarStyle, settings_.dockShape,
-                           0.0f, opMul, settings_.taskbarGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_);
+                           0.0f, opMul, effGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_);
         islandRects_.push_back(fullBar);
 
         if (!clkIdx.empty()) {
@@ -3942,7 +4323,7 @@ void TaskbarStyler::RenderDock(float animSec) {
         float startP = (settings_.dockAlign == 1) ? 14.0f : (barMain - totalSpan) * 0.5f;
         D2D1_RECT_F bar = makeBarRect(startP, startP + totalSpan);
         DrawShapeContainer(rt_.Get(), d2d_.Get(), brush_.Get(), bar, settings_.taskbarStyle, settings_.dockShape,
-                           rad, opMul, settings_.taskbarGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_);
+                           rad, opMul, effGlow, animSec, liveAccA, liveAccB, liveSpec, uiBeat_, audioBlend_);
         islandRects_.push_back(bar);
 
         float cur = startP + 8.0f;
@@ -4034,7 +4415,7 @@ void TaskbarStyler::RenderDock(float animSec) {
                 swprintf_s(tBuf, L"%d:%02d %s", hr12, st.wMinute, (st.wHour >= 12) ? L"PM" : L"AM");
                 swprintf_s(dBuf, L"%02d-%02d-%04d", st.wDay, st.wMonth, st.wYear);
 
-                float statusLeft = it.hitRect.left + 6.0f;
+                float statusLeft = it.hitRect.left + 26.0f;
                 DrawStatusIcons(statusLeft, icy, false, it.hoverAnim > 0.1f);
 
                 float divX = statusLeft + (hasBat_ ? 112.0f : 74.0f);
@@ -4157,6 +4538,14 @@ void TaskbarStyler::RenderDock(float animSec) {
             brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.90f));
             rt_->DrawEllipse(D2D1::Ellipse({drawCx - 2, drawCy - 2}, sz * 0.42f, sz * 0.42f), brush_.Get(), 1.8f);
             rt_->DrawLine({drawCx + sz * 0.16f, drawCy + sz * 0.16f}, {drawCx + sz * 0.52f, drawCy + sz * 0.52f}, brush_.Get(), 2.0f);
+        } else if (it.isPlugin) {
+            brush_->SetColor(D2D1::ColorF(cyan.r, cyan.g, cyan.b, 0.24f));
+            rt_->FillRoundedRectangle(D2D1::RoundedRect(iconR, 8.0f, 8.0f), brush_.Get());
+            brush_->SetColor(cyan);
+            rt_->DrawRoundedRectangle(D2D1::RoundedRect(iconR, 8.0f, 8.0f), brush_.Get(), 1.25f);
+            brush_->SetColor(D2D1::ColorF(1, 1, 1, 0.96f));
+            if (fmtClock_) rt_->DrawTextW(it.pluginBadge.c_str(), static_cast<UINT32>(it.pluginBadge.size()),
+                                          fmtClock_.Get(), iconR, brush_.Get());
         } else if (ID2D1Bitmap* bmp = BitmapForIcon(it.id, it.icon)) {
             rt_->DrawBitmap(bmp, iconR, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
@@ -4238,7 +4627,9 @@ void TaskbarStyler::RenderDock(float animSec) {
             } else if (statusSubHover_ == 3 && batRect_.right > batRect_.left) {
                 tipHit = batRect_;
                 tipTxt = BuildBatteryTooltip();
-            } else if (statusSubHover_ == 4 && clockTextRect_.right > clockTextRect_.left) {
+            } else if (statusSubHover_ == 5 && trayChevronRect_.right > trayChevronRect_.left) {
+                tipHit = trayChevronRect_;
+                tipTxt = L"System Tray Apps & Hidden Icons";
                 tipHit = clockTextRect_;
                 tipTxt = BuildClockTooltip();
             } else {
@@ -4388,6 +4779,10 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
         if (it.kind == DockItem::Kind::Clock) {
             HidePreview();
             if (!rightClick) {
+                if (trayChevronRect_.right > trayChevronRect_.left && PtInRectF(trayChevronRect_, fx, fy)) {
+                    ShowTrayAppsMenu(trayChevronRect_.left, trayChevronRect_.top);
+                    return;
+                }
                 MONITORINFO mi = GetDockMonitorInfo(hwnd_);
 
                 D2D1_RECT_F aDip = it.hitRect;
@@ -4515,7 +4910,16 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
                 }
             } else {
                 HidePreview();
+                std::vector<JumpListItem> jumpItems = it.isPlugin ? std::vector<JumpListItem>{}
+                                                                  : CollectAppJumpList(it.launchPath, it.title);
                 HMENU m = CreatePopupMenu();
+                if (!jumpItems.empty()) {
+                    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"Recent");
+                    for (size_t ji = 0; ji < jumpItems.size(); ji++) {
+                        AppendMenuW(m, MF_STRING, CMD_DOCK_JUMPLIST_BASE + static_cast<UINT>(ji), jumpItems[ji].label.c_str());
+                    }
+                    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                }
                 std::wstring appName = it.title.empty() ? L"Application" : it.title;
                 if (appName.size() > 32) {
                     appName.resize(31);
@@ -4523,10 +4927,10 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
                 }
                 if (!it.launchPath.empty()) AppendMenuW(m, MF_STRING, CMD_DOCK_NEW, appName.c_str());
 
-                bool canUnpin = (it.pinned && !it.pinLnkPath.empty());
-                bool canPin = (!it.pinned && !it.launchPath.empty() && it.launchPath.rfind(L"shell:AppsFolder\\", 0) != 0);
-                if (canUnpin) AppendMenuW(m, MF_STRING, CMD_DOCK_PIN, L"Unpin from taskbar");
-                else if (canPin) AppendMenuW(m, MF_STRING, CMD_DOCK_PIN, L"Pin to taskbar");
+                bool canUnpin = (it.pinned && !it.isPlugin);
+                bool canPin = (!it.pinned && !it.launchPath.empty());
+                if (canUnpin) AppendMenuW(m, MF_STRING, CMD_DOCK_PIN, L"Unpin from dock");
+                else if (canPin) AppendMenuW(m, MF_STRING, CMD_DOCK_PIN, L"Pin to dock");
 
                 if (it.windows.size() >= 2) {
                     AppendMenuW(m, MF_STRING, CMD_DOCK_CLOSE_ALL, L"Close all windows");
@@ -4540,31 +4944,64 @@ void TaskbarStyler::OnDockClick(int x, int y, bool rightClick) {
                 UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
                 DestroyMenu(m);
 
-                if (cmd == CMD_DOCK_NEW && !it.launchPath.empty()) {
+                if (cmd >= CMD_DOCK_JUMPLIST_BASE && cmd < CMD_DOCK_JUMPLIST_BASE + jumpItems.size()) {
+                    size_t ji = cmd - CMD_DOCK_JUMPLIST_BASE;
+                    AllowSetForegroundWindow(ASFW_ANY);
+                    HWND bfg = GetForegroundWindow();
+                    ShellExecuteW(hwnd_, L"open", jumpItems[ji].targetPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    SettleLaunchFocusAsync(0, it.title, bfg);
+                } else if (cmd == CMD_DOCK_NEW && !it.launchPath.empty()) {
                     launchDockItem(it);
                 } else if (cmd == CMD_DOCK_PIN) {
+                    auto updatePinFile = [&](bool doPin) {
+                        std::wstring pinTxt = GetWallDataDir() + L"\\dock_pins.txt";
+                        std::vector<std::string> lines;
+                        {
+                            std::ifstream in(WideToUtf8(pinTxt), std::ios::binary);
+                            std::string l;
+                            std::string skLow = WideToUtf8(LowerStr(it.sortKey));
+                            while (std::getline(in, l)) {
+                                if (!l.empty() && l.back() == '\r') l.pop_back();
+                                if (l.empty()) continue;
+                                std::string chk = (l[0] == '-') ? l.substr(1) : (l[0] == '+' ? l.substr(1, l.find('|') - 1) : l);
+                                for (auto& ch : chk) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+                                if (chk != skLow) lines.push_back(l);
+                            }
+                        }
+                        if (doPin) {
+                            lines.push_back("+" + WideToUtf8(it.sortKey) + "|" + WideToUtf8(it.title) + "|" + WideToUtf8(it.launchPath));
+                        } else {
+                            lines.push_back("-" + WideToUtf8(it.sortKey));
+                        }
+                        std::ofstream out(WideToUtf8(pinTxt), std::ios::binary | std::ios::trunc);
+                        for (const auto& l : lines) out << l << "\n";
+                    };
                     if (canUnpin) {
-                        DeleteFileW(it.pinLnkPath.c_str());
+                        if (!it.pinLnkPath.empty()) DeleteFileW(it.pinLnkPath.c_str());
+                        updatePinFile(false);
                     } else if (canPin) {
-                        wchar_t appData[MAX_PATH] = {};
-                        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) {
-                            std::wstring pinDir = std::wstring(appData) + L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar";
-                            std::wstring name = ExeBaseLower(it.launchPath);
-                            auto dot = name.rfind(L'.');
-                            if (dot != std::wstring::npos) name.resize(dot);
-                            if (name.empty()) name = L"App";
-                            else name[0] = towupper(name[0]);
-                            std::wstring lnkOut = pinDir + L"\\" + name + L".lnk";
-                            ComPtr<IShellLinkW> psl;
-                            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(psl.Put()))) && psl) {
-                                psl->SetPath(it.launchPath.c_str());
-                                if (!it.launchArgs.empty()) psl->SetArguments(it.launchArgs.c_str());
-                                ComPtr<IPersistFile> ppf;
-                                if (SUCCEEDED(psl->QueryInterface(IID_PPV_ARGS(ppf.Put()))) && ppf) {
-                                    ppf->Save(lnkOut.c_str(), TRUE);
+                        if (it.launchPath.rfind(L"shell:AppsFolder\\", 0) != 0) {
+                            wchar_t appData[MAX_PATH] = {};
+                            if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) {
+                                std::wstring pinDir = std::wstring(appData) + L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar";
+                                std::wstring name = ExeBaseLower(it.launchPath);
+                                auto dot = name.rfind(L'.');
+                                if (dot != std::wstring::npos) name.resize(dot);
+                                if (name.empty()) name = L"App";
+                                else name[0] = towupper(name[0]);
+                                std::wstring lnkOut = pinDir + L"\\" + name + L".lnk";
+                                ComPtr<IShellLinkW> psl;
+                                if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(psl.Put()))) && psl) {
+                                    psl->SetPath(it.launchPath.c_str());
+                                    if (!it.launchArgs.empty()) psl->SetArguments(it.launchArgs.c_str());
+                                    ComPtr<IPersistFile> ppf;
+                                    if (SUCCEEDED(psl->QueryInterface(IID_PPV_ARGS(ppf.Put()))) && ppf) {
+                                        ppf->Save(lnkOut.c_str(), TRUE);
+                                    }
                                 }
                             }
                         }
+                        updatePinFile(true);
                     }
                     RebuildDockItems();
                     RenderDock(HiResAnimSec());
@@ -4611,6 +5048,14 @@ LRESULT CALLBACK TaskbarStyler::WndProcStatic(HWND hwnd, UINT msg, WPARAM wp, LP
 
 LRESULT TaskbarStyler::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_DOCK_APPBAR:
+            if (wp == ABN_POSCHANGED) {
+                SyncWorkAreaAppBar(settings_.dockEnabled && settings_.dockReserveSpace && !hiddenByFullscreen_);
+            } else if (wp == ABN_FULLSCREENAPP && settings_.dockEnabled && !hiddenByFullscreen_) {
+                SetWindowPos(hwnd, lp ? HWND_BOTTOM : HWND_TOPMOST, 0, 0, 0, 0,
+                             SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+            }
+            return 0;
         case WM_GETOBJECT:
             if (static_cast<long>(lp) == static_cast<long>(UiaRootObjectId)) {
                 return uia_.HandleGetObject(hwnd, wp, lp);

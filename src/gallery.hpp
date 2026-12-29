@@ -79,6 +79,10 @@ private:
         DockToggleSearch,
         DockToggleClock,
         DockToggleFollowVideo,
+        DockToggleReserve,
+        OpenThemeJson,
+        CycleMonitorTarget,
+        PasteWebUrl,
         NativeAlign,
         NativeSearch,
         NativeTaskView

@@ -258,7 +258,7 @@ void GalleryWindow::LayoutControls() {
     if (searchEdit_) {
         float mainL = SIDEBAR_W + 20.0f;
         float mainR = static_cast<float>(width_ - 20);
-        float searchRight = (tab_ == 2) ? (mainR - 378.0f) : (mainR - 168.0f);
+        float searchRight = mainR - 378.0f;
         int sx = static_cast<int>((mainL + 36.0f) * dpi_);
         int sy = static_cast<int>(21.0f * dpi_);
         int sw = std::max(100, static_cast<int>((searchRight - mainL - 62.0f) * dpi_));
@@ -518,7 +518,8 @@ void GalleryWindow::ApplyDroppedFile(const std::wstring& path) {
     item.shaderIndex = -1;
     if (ext == L".gif") { item.kind = WallpaperKind::Gif; item.thumbPath = path; }
     else if (ext == L".jpg" || ext == L".jpeg" || ext == L".png" || ext == L".webp" || ext == L".bmp") { item.kind = WallpaperKind::Image; item.thumbPath = path; }
-    else if (ext == L".hlsl") item.kind = WallpaperKind::Shader;
+    else if (ext == L".hlsl" || ext == L".glsl" || ext == L".frag") item.kind = WallpaperKind::Shader;
+    else if (ext == L".html" || ext == L".htm" || path.rfind(L"http://", 0) == 0 || path.rfind(L"https://", 0) == 0) item.kind = WallpaperKind::Web;
     else if (ext == L".mp4" || ext == L".mkv" || ext == L".webm" || ext == L".mov" || ext == L".avi") item.kind = WallpaperKind::Video;
     else {
         ShowToast(L"Unsupported file format: " + ext);
@@ -535,7 +536,7 @@ void GalleryWindow::OpenFileImporter() {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd_;
-    ofn.lpstrFilter = L"Live Wallpapers (*.mp4;*.mkv;*.webm;*.gif;*.jpg;*.png;*.hlsl)\0*.mp4;*.mkv;*.webm;*.mov;*.avi;*.gif;*.jpg;*.jpeg;*.png;*.webp;*.hlsl\0All Files\0*.*\0";
+    ofn.lpstrFilter = L"Live Wallpapers (*.mp4;*.mkv;*.webm;*.html;*.glsl;*.hlsl;*.gif;*.png)\0*.mp4;*.mkv;*.webm;*.mov;*.avi;*.html;*.htm;*.glsl;*.frag;*.hlsl;*.gif;*.jpg;*.jpeg;*.png;*.webp\0All Files\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
@@ -890,7 +891,7 @@ void GalleryWindow::Paint() {
 
     // --- Top Bar ---
     if (tab_ < 3) {
-        float searchRight = (tab_ == 2) ? (mainR - 378.0f) : (mainR - 168.0f);
+        float searchRight = mainR - 378.0f;
         D2D1_RECT_F searchPill{mainL, 14, searchRight, 50};
         fillRR(searchPill, 11.0f, D2D1::ColorF(0.063f, 0.082f, 0.125f, 1.0f));
         strokeRR(searchPill, 11.0f, D2D1::ColorF(1, 1, 1, 0.12f), 1.0f);
@@ -917,6 +918,22 @@ void GalleryWindow::Paint() {
             strokeRR(catR, 11.0f, catActive ? D2D1::ColorF(cyan.r, cyan.g, cyan.b, 0.7f) : D2D1::ColorF(1, 1, 1, 0.12f), 1.0f);
             drawTxt(catLbl, fmtCenter_, catR, D2D1::ColorF(1, 1, 1, 0.94f));
             hits_.push_back({catR, HitKind::CatButton, 0});
+        } else {
+            int mCnt = std::max(1, GetSystemMetrics(SM_CMONITORS));
+            std::wstring monLbl = (settings_.activeMonitorTarget < 0)
+                ? (mCnt > 1 ? L"Mon: Sync All" : L"Mon: Primary")
+                : (L"Monitor " + std::to_wstring(settings_.activeMonitorTarget + 1));
+            D2D1_RECT_F monR{searchRight + 12, 14, searchRight + 118, 50};
+            fillRR(monR, 11.0f, D2D1::ColorF(1, 1, 1, isHov(monR) ? 0.14f : 0.07f));
+            strokeRR(monR, 11.0f, settings_.activeMonitorTarget >= 0 ? cyan : D2D1::ColorF(1, 1, 1, 0.14f), 1.0f);
+            drawTxt(monLbl, fmtCenter_, monR, D2D1::ColorF(1, 1, 1, 0.94f));
+            hits_.push_back({monR, HitKind::CycleMonitorTarget, 0});
+
+            D2D1_RECT_F urlR{searchRight + 124, 14, mainR - 168, 50};
+            fillRR(urlR, 11.0f, D2D1::ColorF(1, 1, 1, isHov(urlR) ? 0.14f : 0.07f));
+            strokeRR(urlR, 11.0f, D2D1::ColorF(1, 1, 1, 0.14f), 1.0f);
+            drawTxt(L"+ Web URL", fmtCenter_, urlR, cyan);
+            hits_.push_back({urlR, HitKind::PasteWebUrl, 0});
         }
 
         D2D1_RECT_F impR{mainR - 156, 14, mainR - 44, 50};
@@ -1051,6 +1068,12 @@ void GalleryWindow::Paint() {
         drawChip(cx, L"Search: Box", 84, nativeSearch_ == 2, HitKind::NativeSearch, 2, cyan);
         cx += 10.0f;
         drawChip(cx, nativeTaskView_ ? L"TaskView: ON" : L"TaskView: OFF", 98, nativeTaskView_, HitKind::NativeTaskView, 0, mint);
+        cy += 34.0f;
+
+        drawRowLabel(L"PARITY & JSON");
+        cx = mainL + 108.0f;
+        drawChip(cx, settings_.dockReserveSpace ? L"Reserve Workarea: ON" : L"Reserve Workarea: OFF", 148, settings_.dockReserveSpace, HitKind::DockToggleReserve, 0, mint);
+        drawChip(cx, L"Edit theme.json", 114, false, HitKind::OpenThemeJson, 0, cyan);
         cy += 42.0f;
 
         drawTxt(L"THEMES (LIVE PREVIEW MATCHES YOUR SELECTED SHAPE & POSITION — SCROLL FOR ALL)", fmtSmall_, {mainL, cy, mainR, cy + 18}, cyan);
@@ -1412,7 +1435,9 @@ void GalleryWindow::Paint() {
                              {scrim.left, scrim.top}, {scrim.left, scrim.bottom});
             } else {
                 drawShimmer();
-                drawTxt(w.kind == WallpaperKind::Video ? L"HD Video" : L"GPU Shader", fmtCenterBold_, thumbR, D2D1::ColorF(1, 1, 1, 0.65f * stagger));
+                const wchar_t* kFallback = (w.kind == WallpaperKind::Web) ? L"HTML5 / Web"
+                                       : ((w.kind == WallpaperKind::Video) ? L"HD Video" : L"GPU Shader");
+                drawTxt(kFallback, fmtCenterBold_, thumbR, D2D1::ColorF(1, 1, 1, 0.65f * stagger));
             }
 
             if (isAct) {
@@ -1816,6 +1841,53 @@ LRESULT GalleryWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             ShowToast(settings_.dockFollowVideo ? L"Dock Video Color-Following: ON" : L"Dock Video Color-Following: OFF");
                             if (onSettings_) onSettings_(settings_);
                             break;
+                        case HitKind::DockToggleReserve:
+                            settings_.dockReserveSpace = !settings_.dockReserveSpace;
+                            settings_.dockEnabled = true;
+                            ShowToast(settings_.dockReserveSpace ? L"Dock Workarea Reservation: ON" : L"Dock Workarea Reservation: OFF");
+                            if (onSettings_) onSettings_(settings_);
+                            break;
+                        case HitKind::OpenThemeJson: {
+                            std::wstring tp = GetWallDataDir() + L"\\theme.json";
+                            ShellExecuteW(nullptr, L"open", L"notepad.exe", tp.c_str(), nullptr, SW_SHOWNORMAL);
+                            break;
+                        }
+                        case HitKind::CycleMonitorTarget: {
+                            int mCnt = std::max(1, GetSystemMetrics(SM_CMONITORS));
+                            if (settings_.activeMonitorTarget < 0) settings_.activeMonitorTarget = 0;
+                            else if (settings_.activeMonitorTarget + 1 < mCnt) settings_.activeMonitorTarget++;
+                            else settings_.activeMonitorTarget = -1;
+                            ShowToast(settings_.activeMonitorTarget < 0 ? L"Target: All Monitors Synced"
+                                                                        : (L"Target: Monitor " + std::to_wstring(settings_.activeMonitorTarget + 1)));
+                            if (onSettings_) onSettings_(settings_);
+                            break;
+                        }
+                        case HitKind::PasteWebUrl: {
+                            std::wstring clipUrl;
+                            if (OpenClipboard(hwnd)) {
+                                HANDLE h = GetClipboardData(CF_UNICODETEXT);
+                                if (h) {
+                                    const wchar_t* p = static_cast<const wchar_t*>(GlobalLock(h));
+                                    if (p) { clipUrl = p; GlobalUnlock(h); }
+                                }
+                                CloseClipboard();
+                            }
+                            while (!clipUrl.empty() && (clipUrl.front() == L' ' || clipUrl.front() == L'\r' || clipUrl.front() == L'\n')) clipUrl.erase(clipUrl.begin());
+                            while (!clipUrl.empty() && (clipUrl.back() == L' ' || clipUrl.back() == L'\r' || clipUrl.back() == L'\n')) clipUrl.pop_back();
+                            if (clipUrl.rfind(L"http://", 0) == 0 || clipUrl.rfind(L"https://", 0) == 0 || clipUrl.rfind(L"file://", 0) == 0) {
+                                LocalWallpaper item;
+                                item.kind = WallpaperKind::Web;
+                                item.title = clipUrl;
+                                item.path = clipUrl;
+                                item.author = L"Web Wallpaper";
+                                item.shaderIndex = -1;
+                                if (onApply_) onApply_(item);
+                                ShowToast(L"Applied Web URL: " + clipUrl.substr(0, 40));
+                            } else {
+                                ShowToast(L"Copy an https:// or http:// wallpaper URL first");
+                            }
+                            break;
+                        }
                         case HitKind::NativeAlign:
                             nativeAlign_ = it->val;
                             TaskbarStyler::SetNativeTaskbarAlign(it->val != 0);

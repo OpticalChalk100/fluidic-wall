@@ -295,6 +295,74 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     return float4(col, 1.0);
 }
 )"
+    },
+    {
+        L"Interactive Ripple",
+        L"Cursor & beat-reactive fluid wave caustics",
+        R"(
+cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; float4 iAudio; };
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
+    float2 p = (uv - 0.5) * float2(iAspect, 1.0);
+    float2 m = (float2(iMouseX, iMouseY) - 0.5) * float2(iAspect, 1.0);
+    float d = length(p - m);
+    float t = iTime * 1.4 + iAudio.w * 2.2;
+    float rip = sin(d * 26.0 - t * 3.5) * exp(-d * 3.2) * (0.65 + iAudio.x * 1.4);
+    float base = sin(p.x * 5.0 + t * 0.6) * cos(p.y * 4.2 - t * 0.5) * 0.25;
+    float v = saturate(0.5 + rip * 0.7 + base);
+    float3 a = lerp(float3(0.08, 0.78, 0.94), iAccentA.rgb, saturate(iAccentA.w));
+    float3 b = lerp(float3(0.42, 0.32, 0.98), iAccentB.rgb, saturate(iAccentA.w));
+    float3 col = float3(0.02, 0.03, 0.06) + lerp(b, a, v) * (0.18 + pow(abs(rip), 1.3) * 0.85);
+    return float4(col, 1.0);
+}
+)"
+    },
+    {
+        L"Audio Vortex Rings",
+        L"Shadertoy-style spectral ring tunnel",
+        R"(
+cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; float4 iAudio; };
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
+    float2 p = (uv - 0.5) * float2(iAspect, 1.0);
+    p += (float2(iMouseX, iMouseY) - 0.5) * 0.14;
+    float r = length(p) + 0.001;
+    float a = atan2(p.y, p.x);
+    float sp = iTime * 0.7 + iAudio.w * 2.8;
+    float rings = sin(10.0 / (r + 0.18) - sp * 3.0 + sin(a * 6.0) * (0.3 + iAudio.y * 0.9));
+    float glow = exp(-abs(rings) * 3.6) * smoothstep(0.02, 0.25, r);
+    float3 cA = lerp(float3(0.14, 0.92, 0.78), iAccentA.rgb, saturate(iAccentA.w));
+    float3 cB = lerp(float3(0.88, 0.26, 0.72), iAccentB.rgb, saturate(iAccentA.w));
+    float3 col = float3(0.02, 0.02, 0.05) + lerp(cA, cB, 0.5 + 0.5 * sin(a * 2.0 + iTime)) * glow * (0.55 + iAccentB.w * 0.75);
+    return float4(col, 1.0);
+}
+)"
+    },
+    {
+        L"Synth Horizon Grid",
+        L"Mouse-parallax neon grid & spectral sun",
+        R"(
+cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; float4 iAudio; };
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
+    float2 p = (uv - 0.5) * float2(iAspect, 1.0);
+    float mx = (iMouseX - 0.5) * 0.22;
+    float hy = 0.04 + (0.5 - iMouseY) * 0.08;
+    float3 cA = lerp(float3(0.96, 0.30, 0.66), iAccentA.rgb, saturate(iAccentA.w));
+    float3 cB = lerp(float3(0.20, 0.86, 0.98), iAccentB.rgb, saturate(iAccentA.w));
+    float3 col = float3(0.03, 0.02, 0.07);
+    if (p.y < hy) {
+        float sunD = length(p - float2(-mx * 0.8, hy - 0.16));
+        float sun = smoothstep(0.22 + iAudio.x * 0.03, 0.21, sunD);
+        float sl = step(0.32, frac((p.y - hy) * 32.0));
+        col += lerp(cA, cB, saturate((p.y - (hy - 0.36)) * 2.8)) * sun * sl * 0.85;
+    } else {
+        float z = 0.22 / max(0.015, p.y - hy);
+        float gx = abs(frac((p.x + mx) * z * 1.6) - 0.5);
+        float gz = abs(frac(z + iTime * 1.2 + iAudio.w * 2.4) - 0.5);
+        float lineG = smoothstep(0.07, 0.01, min(gx, gz)) * exp(-z * 0.11);
+        col += cB * lineG * (0.6 + iAccentB.w * 0.7);
+    }
+    return float4(col, 1.0);
+}
+)"
     }
 };
 
@@ -467,6 +535,10 @@ bool VideoShaderRenderer::Init(HWND hwnd) {
     GetClientRect(hwnd_, &rc);
     width_ = std::max(1L, rc.right - rc.left);
     height_ = std::max(1L, rc.bottom - rc.top);
+    POINT pt{0, 0};
+    ClientToScreen(hwnd_, &pt);
+    monitorLeft_ = pt.x;
+    monitorTop_ = pt.y;
 
     if (!CreateD3D()) return false;
     mfStarted_ = SUCCEEDED(MFStartup(MF_VERSION));
@@ -565,6 +637,10 @@ void VideoShaderRenderer::DestroySwapChain() {
 void VideoShaderRenderer::Resize(int width, int height) {
     width = std::max(1, width);
     height = std::max(1, height);
+    POINT pt{0, 0};
+    if (hwnd_) ClientToScreen(hwnd_, &pt);
+    monitorLeft_ = pt.x;
+    monitorTop_ = pt.y;
     if (width == width_ && height == height_) return;
     width_ = width;
     height_ = height;
@@ -596,9 +672,142 @@ void VideoShaderRenderer::ClearMedia() {
     }
 }
 
+bool VideoShaderRenderer::TranslateShadertoyToHlsl(const std::string& glslSrc, std::string& outHlsl) {
+    if (glslSrc.empty()) return false;
+    if (glslSrc.find("SV_TARGET") != std::string::npos || glslSrc.find("SV_Target") != std::string::npos) {
+        outHlsl = glslSrc;
+        return true;
+    }
+
+    // Strip preprocessor lines (#version, #extension) and precision / uniform declarations
+    std::istringstream iss(glslSrc);
+    std::string line, cleaned;
+    while (std::getline(iss, line)) {
+        std::string trim = line;
+        size_t f = trim.find_first_not_of(" \t\r");
+        if (f != std::string::npos) trim = trim.substr(f);
+        if (trim.rfind("#version", 0) == 0 || trim.rfind("#extension", 0) == 0 ||
+            trim.rfind("precision ", 0) == 0 || trim.rfind("uniform ", 0) == 0) {
+            continue;
+        }
+        cleaned += line + "\n";
+    }
+
+    auto replaceWord = [](const std::string& s, const char* from, const char* to) {
+        std::string res;
+        size_t fl = strlen(from);
+        size_t i = 0;
+        auto isId = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+        while (i < s.size()) {
+            if (i + fl <= s.size() && s.compare(i, fl, from) == 0) {
+                bool lOk = (i == 0) || !isId(static_cast<unsigned char>(s[i - 1]));
+                bool rOk = (i + fl >= s.size()) || !isId(static_cast<unsigned char>(s[i + fl]));
+                if (lOk && rOk) {
+                    res += to;
+                    i += fl;
+                    continue;
+                }
+            }
+            res.push_back(s[i++]);
+        }
+        return res;
+    };
+
+    auto expandSingleScalarCtor = [](std::string s, const std::string& fnName) {
+        std::string out;
+        size_t i = 0;
+        auto isId = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+        while (i < s.size()) {
+            if (i + fnName.size() < s.size() && s.compare(i, fnName.size(), fnName) == 0) {
+                bool lOk = (i == 0) || !isId(static_cast<unsigned char>(s[i - 1]));
+                size_t j = i + fnName.size();
+                while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) j++;
+                if (lOk && j < s.size() && s[j] == '(') {
+                    int depth = 1;
+                    size_t k = j + 1;
+                    bool hasComma = false;
+                    while (k < s.size() && depth > 0) {
+                        if (s[k] == '(') depth++;
+                        else if (s[k] == ')') depth--;
+                        else if (s[k] == ',' && depth == 1) hasComma = true;
+                        if (depth > 0) k++;
+                    }
+                    if (depth == 0 && !hasComma) {
+                        out += "((" + fnName + ")(" + s.substr(j + 1, k - (j + 1)) + "))";
+                        i = k + 1;
+                        continue;
+                    }
+                }
+            }
+            out.push_back(s[i++]);
+        }
+        return out;
+    };
+
+    std::string h = cleaned;
+    h = replaceWord(h, "vec2", "float2");
+    h = replaceWord(h, "vec3", "float3");
+    h = replaceWord(h, "vec4", "float4");
+    h = replaceWord(h, "ivec2", "int2");
+    h = replaceWord(h, "ivec3", "int3");
+    h = replaceWord(h, "ivec4", "int4");
+    h = replaceWord(h, "uvec2", "uint2");
+    h = replaceWord(h, "uvec3", "uint3");
+    h = replaceWord(h, "uvec4", "uint4");
+    h = replaceWord(h, "bvec2", "bool2");
+    h = replaceWord(h, "bvec3", "bool3");
+    h = replaceWord(h, "bvec4", "bool4");
+    h = replaceWord(h, "mat2", "float2x2");
+    h = replaceWord(h, "mat3", "float3x3");
+    h = replaceWord(h, "mat4", "float4x4");
+    h = replaceWord(h, "mix", "lerp");
+    h = replaceWord(h, "fract", "frac");
+    h = replaceWord(h, "mod", "fmod");
+    h = replaceWord(h, "inversesqrt", "rsqrt");
+    h = replaceWord(h, "dFdx", "ddx");
+    h = replaceWord(h, "dFdy", "ddy");
+    h = replaceWord(h, "atan", "st_atan");
+    h = replaceWord(h, "in", "");
+    h = replaceWord(h, "inout", "inout");
+    h = expandSingleScalarCtor(h, "float2");
+    h = expandSingleScalarCtor(h, "float3");
+    h = expandSingleScalarCtor(h, "float4");
+
+    bool hasMainImage = (h.find("mainImage") != std::string::npos);
+    std::string preamble =
+        "cbuffer CB : register(b0) { float iTime; float iMouseX; float iMouseY; float iAspect; float4 iAccentA; float4 iAccentB; float4 iAudio; };\n"
+        "static float3 iResolution;\n"
+        "static float4 iMouse;\n"
+        "static float iTimeDelta = 0.0166;\n"
+        "static int iFrame = 0;\n"
+        "float st_atan(float a) { return atan(a); }\n"
+        "float st_atan(float y, float x) { return atan2(y, x); }\n"
+        "float2x2 st_m2(float a, float b, float c, float d) { return float2x2(a, b, c, d); }\n";
+
+    if (hasMainImage) {
+        outHlsl = preamble + h +
+            "\nfloat4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {\n"
+            "    float asp = max(0.1, iAspect);\n"
+            "    iResolution = float3(1080.0 * asp, 1080.0, 1.0);\n"
+            "    iMouse = float4(iMouseX * iResolution.x, (1.0 - iMouseY) * iResolution.y, 0.0, 0.0);\n"
+            "    float4 fragColor = float4(0.0, 0.0, 0.0, 1.0);\n"
+            "    mainImage(fragColor, float2(uv.x, 1.0 - uv.y) * iResolution.xy);\n"
+            "    return fragColor;\n"
+            "}\n";
+    } else {
+        outHlsl = preamble + h;
+    }
+    return true;
+}
+
 bool VideoShaderRenderer::CompileShaderSource(const char* psSource) {
+    std::string translated;
+    const char* srcPtr = psSource;
+    if (TranslateShadertoyToHlsl(psSource ? psSource : "", translated)) {
+        srcPtr = translated.c_str();
+    }
     ComPtr<ID3DBlob> blob, err;
-    if (FAILED(D3DCompile(psSource, strlen(psSource), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, blob.Put(), err.Put()))) {
+    if (FAILED(D3DCompile(srcPtr, strlen(srcPtr), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, blob.Put(), err.Put()))) {
         return false;
     }
     ComPtr<ID3D11PixelShader> newPs;
@@ -882,8 +1091,8 @@ bool VideoShaderRenderer::RenderTick() {
     if (SUCCEEDED(ctx_->Map(cbuf_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
         auto* cb = static_cast<ShaderCB*>(map.pData);
         cb->iTime = std::chrono::duration<float>(now - startTime_).count();
-        cb->iMouseX = std::clamp(static_cast<float>(cur.x) / static_cast<float>(width_), 0.0f, 1.0f);
-        cb->iMouseY = std::clamp(static_cast<float>(cur.y) / static_cast<float>(height_), 0.0f, 1.0f);
+        cb->iMouseX = std::clamp(static_cast<float>(cur.x - monitorLeft_) / static_cast<float>(width_), 0.0f, 1.0f);
+        cb->iMouseY = std::clamp(static_cast<float>(cur.y - monitorTop_) / static_cast<float>(height_), 0.0f, 1.0f);
         cb->iAspect = static_cast<float>(width_) / static_cast<float>(height_);
         cb->iAccentA[0] = curA_.r; cb->iAccentA[1] = curA_.g; cb->iAccentA[2] = curA_.b; cb->iAccentA[3] = curSync_;
         cb->iAccentB[0] = curB_.r; cb->iAccentB[1] = curB_.g; cb->iAccentB[2] = curB_.b; cb->iAccentB[3] = curBeat_;
