@@ -36,6 +36,8 @@ private:
     HINSTANCE hInst_ = nullptr;
     HWND hwnd_ = nullptr;
     UINT msgTaskbarCreated_ = 0;
+    HWINEVENTHOOK winEventHookMin_ = nullptr;
+    HWINEVENTHOOK winEventHookFg_ = nullptr;
 
     DesktopHost host_;
     VideoShaderRenderer renderer_;

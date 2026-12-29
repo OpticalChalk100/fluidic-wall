@@ -5,8 +5,31 @@
 
 namespace {
 constexpr UINT WM_TRAYICON = WM_APP + 1;
+constexpr UINT WM_CHECK_STATE_NOW = WM_APP + 2;
 constexpr UINT_PTR TIMER_FRAME = 1;
 constexpr UINT_PTR TIMER_WATCH = 2;
+constexpr UINT_PTR TIMER_RECHECK = 3;
+
+HWND gWallEventHwnd = nullptr;
+
+void CALLBACK OnDesktopWinEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG, DWORD, DWORD) {
+    if (!gWallEventHwnd || idObject != OBJID_WINDOW) return;
+    if (event == EVENT_SYSTEM_MINIMIZESTART) {
+        PostMessageW(gWallEventHwnd, WM_CHECK_STATE_NOW, 1, 0);
+    } else if (event == EVENT_SYSTEM_MINIMIZEEND) {
+        PostMessageW(gWallEventHwnd, WM_CHECK_STATE_NOW, 0, 0);
+    } else if (event == EVENT_SYSTEM_FOREGROUND) {
+        WPARAM isDesktop = 0;
+        if (hwnd) {
+            wchar_t cls[64] = {};
+            GetClassNameW(hwnd, cls, 64);
+            if (_wcsicmp(cls, L"Progman") == 0 || _wcsicmp(cls, L"WorkerW") == 0) {
+                isDesktop = 1;
+            }
+        }
+        PostMessageW(gWallEventHwnd, WM_CHECK_STATE_NOW, isDesktop, 0);
+    }
+}
 
 constexpr UINT CMD_GALLERY = 3001;
 constexpr UINT CMD_PAUSE = 3002;
@@ -51,6 +74,9 @@ void AdaptiveShaderDualFor(int shaderIndex, D2D1_COLOR_F& outPrim, D2D1_COLOR_F&
 
 FluidicWallApp::FluidicWallApp() = default;
 FluidicWallApp::~FluidicWallApp() {
+    gWallEventHwnd = nullptr;
+    if (winEventHookMin_) { UnhookWinEvent(winEventHookMin_); winEventHookMin_ = nullptr; }
+    if (winEventHookFg_) { UnhookWinEvent(winEventHookFg_); winEventHookFg_ = nullptr; }
     SetFastTimer(false);
     RemoveTray();
     taskbar_.Shutdown();
@@ -193,6 +219,11 @@ bool FluidicWallApp::Init(HINSTANCE hInst, bool openGalleryAtStart) {
     OnCheckState();
 
     SetTimer(hwnd_, TIMER_WATCH, 350, nullptr);
+    gWallEventHwnd = hwnd_;
+    winEventHookMin_ = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr,
+                                       OnDesktopWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    winEventHookFg_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                                      OnDesktopWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     SetFastTimer(true);
 
     if (openGalleryAtStart) {
@@ -914,9 +945,26 @@ LRESULT FluidicWallApp::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
+        case WM_CHECK_STATE_NOW:
+            if (wp == 1 && renderer_.IsStripOnly() && !settings_.paused &&
+                settings_.activeKind == WallpaperKind::Shader && renderer_.CurrentKind() == WallpaperKind::Shader) {
+                renderer_.SetStripOnly(false, 0);
+                renderer_.SetPaused(false);
+                renderer_.RenderTick();
+                SetTimer(hwnd_, TIMER_RECHECK, 160, nullptr);
+                SetFastTimer(true);
+            } else {
+                OnCheckState();
+            }
+            return 0;
+
         case WM_TIMER:
             if (wp == TIMER_FRAME) OnTick();
             else if (wp == TIMER_WATCH) OnCheckState();
+            else if (wp == TIMER_RECHECK) {
+                KillTimer(hwnd_, TIMER_RECHECK);
+                OnCheckState();
+            }
             return 0;
 
         case WM_DISPLAYCHANGE:

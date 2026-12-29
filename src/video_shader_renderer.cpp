@@ -553,6 +553,7 @@ void VideoShaderRenderer::Shutdown() {
         mfStarted_ = false;
     }
     DestroySwapChain();
+    scissorRs_.Reset();
     sampler_.Reset();
     cbuf_.Reset();
     texPs_.Reset();
@@ -602,7 +603,7 @@ bool VideoShaderRenderer::CreateD3D() {
 
     if (FAILED(factory->CreateSwapChainForHwnd(device_.Get(), hwnd_, &scd, nullptr, nullptr, swapChain_.Put())))
         return false;
-    firstPresentDone_ = false;
+    fullSyncFrames_ = 2;
 
     ComPtr<ID3D11Texture2D> bb;
     if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(bb.Put())))) return false;
@@ -661,6 +662,7 @@ void VideoShaderRenderer::Resize(int width, int height) {
         device_->CreateRenderTargetView(bb.Get(), nullptr, rtv_.Put());
     }
     staticPresented_ = false;
+    fullSyncFrames_ = 2;
 }
 
 void VideoShaderRenderer::ClearMedia() {
@@ -976,6 +978,7 @@ void VideoShaderRenderer::SetPaused(bool pause) {
 void VideoShaderRenderer::SetStripOnly(bool enable, int stripTopPx) {
     int clampedTop = std::clamp(stripTopPx, 0, std::max(0, height_ - 1));
     if (stripOnly_ == enable && stripTopPx_ == clampedTop) return;
+    if (stripOnly_ && !enable) fullSyncFrames_ = 2;
     stripOnly_ = enable;
     stripTopPx_ = clampedTop;
 }
@@ -1075,7 +1078,7 @@ bool VideoShaderRenderer::RenderTick() {
         ctx_->RSSetState(nullptr);
         ctx_->Draw(3, 0);
         swapChain_->Present(1, 0);
-        firstPresentDone_ = true;
+        fullSyncFrames_ = 0;
         staticPresented_ = true;
         return true;
     }
@@ -1126,7 +1129,7 @@ bool VideoShaderRenderer::RenderTick() {
     ctx_->PSSetShader(ps_.Get(), nullptr, 0);
     ID3D11Buffer* cbs[] = {cbuf_.Get()};
     ctx_->PSSetConstantBuffers(0, 1, cbs);
-    if (stripOnly_ && stripTopPx_ > 0 && scissorRs_ && firstPresentDone_) {
+    if (stripOnly_ && stripTopPx_ > 0 && scissorRs_ && fullSyncFrames_ <= 0) {
         ctx_->RSSetState(scissorRs_.Get());
         D3D11_RECT sr{0, stripTopPx_, width_, height_};
         ctx_->RSSetScissorRects(1, &sr);
@@ -1138,12 +1141,13 @@ bool VideoShaderRenderer::RenderTick() {
         pp.pDirtyRects = &dirty;
         if (FAILED(swapChain_->Present1(1, 0, &pp))) {
             swapChain_->Present(1, 0);
+            fullSyncFrames_ = 1;
         }
     } else {
         ctx_->RSSetState(nullptr);
         ctx_->Draw(3, 0);
         swapChain_->Present(1, 0);
-        firstPresentDone_ = true;
+        if (fullSyncFrames_ > 0) fullSyncFrames_--;
     }
     return true;
 }

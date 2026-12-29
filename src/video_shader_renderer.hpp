@@ -55,7 +55,7 @@ private:
     bool muted_ = true;
     bool stripOnly_ = false;
     int stripTopPx_ = 0;
-    bool firstPresentDone_ = false;
+    int fullSyncFrames_ = 2;
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
