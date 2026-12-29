@@ -77,6 +77,7 @@ public:
                                   D2D1_COLOR_F& outPrimary, D2D1_COLOR_F& outSecondary);
 
     // Direct Windows 11 native stock taskbar controls
+    HWND GetHwnd() const { return hwnd_; }
     static int GetNativeTaskbarAlign(); // 0=Left, 1=Center
     static void SetNativeTaskbarAlign(bool center);
     static int GetNativeSearchMode();   // 0=Hidden, 1=Icon, 2=Box, 3=Icon+Label

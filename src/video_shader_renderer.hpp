@@ -29,9 +29,11 @@ public:
 
     void SetMuted(bool mute);
     void SetPaused(bool pause);
+    void SetStripOnly(bool enable, int stripTopPx);
     void SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength = 1.0f,
                         float bass = 0.0f, float mid = 0.0f, float high = 0.0f);
     bool IsPaused() const { return paused_; }
+    bool IsStripOnly() const { return stripOnly_; }
     WallpaperKind CurrentKind() const { return kind_; }
 
     // Called at ~30-60 Hz when active; returns true if frame presented
@@ -51,11 +53,15 @@ private:
     WallpaperKind kind_ = WallpaperKind::Shader;
     bool paused_ = false;
     bool muted_ = true;
+    bool stripOnly_ = false;
+    int stripTopPx_ = 0;
+    bool firstPresentDone_ = false;
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
     ComPtr<IDXGISwapChain1> swapChain_;
     ComPtr<ID3D11RenderTargetView> rtv_;
+    ComPtr<ID3D11RasterizerState> scissorRs_;
 
     // Shader pipeline
     ComPtr<ID3D11VertexShader> vs_;

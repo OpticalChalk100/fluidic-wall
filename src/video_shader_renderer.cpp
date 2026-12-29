@@ -598,10 +598,11 @@ bool VideoShaderRenderer::CreateD3D() {
     scd.SampleDesc.Count = 1;
     scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     scd.BufferCount = 2;
-    scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
 
     if (FAILED(factory->CreateSwapChainForHwnd(device_.Get(), hwnd_, &scd, nullptr, nullptr, swapChain_.Put())))
         return false;
+    firstPresentDone_ = false;
 
     ComPtr<ID3D11Texture2D> bb;
     if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(bb.Put())))) return false;
@@ -625,6 +626,13 @@ bool VideoShaderRenderer::CreateD3D() {
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     device_->CreateSamplerState(&sd, sampler_.Put());
+
+    D3D11_RASTERIZER_DESC rd{};
+    rd.FillMode = D3D11_FILL_SOLID;
+    rd.CullMode = D3D11_CULL_NONE;
+    rd.ScissorEnable = TRUE;
+    rd.DepthClipEnable = TRUE;
+    device_->CreateRasterizerState(&rd, scissorRs_.Put());
 
     return true;
 }
@@ -965,6 +973,13 @@ void VideoShaderRenderer::SetPaused(bool pause) {
     }
 }
 
+void VideoShaderRenderer::SetStripOnly(bool enable, int stripTopPx) {
+    int clampedTop = std::clamp(stripTopPx, 0, std::max(0, height_ - 1));
+    if (stripOnly_ == enable && stripTopPx_ == clampedTop) return;
+    stripOnly_ = enable;
+    stripTopPx_ = clampedTop;
+}
+
 void VideoShaderRenderer::SetSyncedTheme(D2D1_COLOR_F accentA, D2D1_COLOR_F accentB, float beatEnergy, float syncStrength,
                                           float bass, float mid, float high) {
     targetA_ = accentA;
@@ -1057,8 +1072,10 @@ bool VideoShaderRenderer::RenderTick() {
         ctx_->PSSetShaderResources(0, 1, srvs);
         ID3D11SamplerState* smps[] = {sampler_.Get()};
         ctx_->PSSetSamplers(0, 1, smps);
+        ctx_->RSSetState(nullptr);
         ctx_->Draw(3, 0);
         swapChain_->Present(1, 0);
+        firstPresentDone_ = true;
         staticPresented_ = true;
         return true;
     }
@@ -1109,7 +1126,24 @@ bool VideoShaderRenderer::RenderTick() {
     ctx_->PSSetShader(ps_.Get(), nullptr, 0);
     ID3D11Buffer* cbs[] = {cbuf_.Get()};
     ctx_->PSSetConstantBuffers(0, 1, cbs);
-    ctx_->Draw(3, 0);
-    swapChain_->Present(1, 0);
+    if (stripOnly_ && stripTopPx_ > 0 && scissorRs_ && firstPresentDone_) {
+        ctx_->RSSetState(scissorRs_.Get());
+        D3D11_RECT sr{0, stripTopPx_, width_, height_};
+        ctx_->RSSetScissorRects(1, &sr);
+        ctx_->Draw(3, 0);
+        ctx_->RSSetState(nullptr);
+        RECT dirty{0, stripTopPx_, width_, height_};
+        DXGI_PRESENT_PARAMETERS pp{};
+        pp.DirtyRectsCount = 1;
+        pp.pDirtyRects = &dirty;
+        if (FAILED(swapChain_->Present1(1, 0, &pp))) {
+            swapChain_->Present(1, 0);
+        }
+    } else {
+        ctx_->RSSetState(nullptr);
+        ctx_->Draw(3, 0);
+        swapChain_->Present(1, 0);
+        firstPresentDone_ = true;
+    }
     return true;
 }

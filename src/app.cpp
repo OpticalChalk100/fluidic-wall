@@ -713,11 +713,13 @@ void FluidicWallApp::OnTick() {
     if (taskbar_.NeedsFastAnimation() || taskbar_.NeedsAnimation()) {
         taskbar_.RenderTick();
     }
-    if (!(settings_.paused || autoPausedByFs_)) {
+    bool keepStrip = renderer_.IsStripOnly() && !settings_.paused && settings_.dockEnabled &&
+                     renderer_.CurrentKind() == WallpaperKind::Shader;
+    if (!(settings_.paused || autoPausedByFs_) || keepStrip) {
         D2D1_COLOR_F syncA{}, syncB{};
         float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
         taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
-        if (settings_.activeKind == WallpaperKind::Web) {
+        if (!keepStrip && settings_.activeKind == WallpaperKind::Web) {
             POINT cur{};
             GetCursorPos(&cur);
             float cx = static_cast<float>(cur.x) / std::max(1, GetSystemMetrics(SM_CXSCREEN));
@@ -727,13 +729,15 @@ void FluidicWallApp::OnTick() {
             renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
             renderer_.RenderTick();
         }
-        for (auto& em : extraMonitors_) {
-            if (em->paused) continue;
-            if (em->webWall.IsActive()) {
-                em->webWall.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, 0.5f, 0.5f);
-            } else if (em->renderer.CurrentKind() != WallpaperKind::Image) {
-                em->renderer.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
-                em->renderer.RenderTick();
+        if (!keepStrip) {
+            for (auto& em : extraMonitors_) {
+                if (em->paused) continue;
+                if (em->webWall.IsActive()) {
+                    em->webWall.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, 0.5f, 0.5f);
+                } else if (em->renderer.CurrentKind() != WallpaperKind::Image) {
+                    em->renderer.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
+                    em->renderer.RenderTick();
+                }
             }
         }
     }
@@ -742,6 +746,7 @@ void FluidicWallApp::OnTick() {
         if (!em->paused && (em->webWall.IsActive() || em->renderer.CurrentKind() != WallpaperKind::Image)) { wantExtra = true; break; }
     }
     bool shouldFast = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || wantExtra))
+                   || keepStrip
                    || taskbar_.NeedsFastAnimation();
     if (shouldFast) SetFastTimer(true);
 }
@@ -760,18 +765,45 @@ void FluidicWallApp::OnCheckState() {
     }
 
     bool fsOnly = (settings_.pauseRule == 1) ? fs : host_.ShouldPauseWallpaper(hwnd_, 1, nullptr, 0);
-    if (fs != autoPausedByFs_ || (fs && reason != autoPauseReason_)) {
+    bool batPause = settings_.autoPauseBattery && onBattery_;
+    bool stripMode = fs && !settings_.paused && !fsOnly && !batPause && settings_.dockEnabled &&
+                     settings_.activeKind == WallpaperKind::Shader && renderer_.CurrentKind() == WallpaperKind::Shader;
+    int stripTopPx = 0;
+    if (stripMode) {
+        RECT wr{};
+        GetClientRect(hwnd_, &wr);
+        int wh = std::max(1, static_cast<int>(wr.bottom - wr.top));
+        int stripH = 128;
+        HWND dockHwnd = taskbar_.GetHwnd();
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY), &mi);
+        if (dockHwnd && IsWindowVisible(dockHwnd)) {
+            RECT dr{};
+            if (GetWindowRect(dockHwnd, &dr)) {
+                stripH = std::max(96, static_cast<int>(mi.rcMonitor.bottom - dr.top) + 16);
+            }
+        } else {
+            stripH = std::max(112, static_cast<int>(mi.rcMonitor.bottom - mi.rcWork.bottom) + 28);
+        }
+        stripTopPx = std::clamp(wh - stripH, 0, std::max(0, wh - 1));
+    }
+    bool prevStrip = renderer_.IsStripOnly();
+    if (fs != autoPausedByFs_ || (fs && reason != autoPauseReason_) || stripMode != prevStrip) {
         autoPausedByFs_ = fs;
         autoPauseReason_ = fs ? reason : L"";
-        renderer_.SetPaused(settings_.paused || autoPausedByFs_ || settings_.activeKind == WallpaperKind::Web);
+        renderer_.SetStripOnly(stripMode, stripTopPx);
+        renderer_.SetPaused(settings_.paused || (!stripMode && autoPausedByFs_) || settings_.activeKind == WallpaperKind::Web);
         webWall_.SetPaused(settings_.paused || autoPausedByFs_);
         if (gallery_ && gallery_->IsOpen()) {
             gallery_->UpdateSettingsSnapshot(settings_, autoPausedByFs_, autoPauseReason_);
         }
+    } else if (stripMode) {
+        renderer_.SetStripOnly(true, stripTopPx);
     }
     for (auto& em : extraMonitors_) {
         bool eFs = em->host.ShouldPauseWallpaper(em->hwnd, settings_.pauseRule, nullptr, em->monitorIdx);
-        bool eff = settings_.paused || eFs || (settings_.autoPauseBattery && onBattery_);
+        bool eff = settings_.paused || eFs || batPause;
         if (eff != em->paused) {
             em->paused = eff;
             em->renderer.SetPaused(eff || em->webWall.IsActive());
@@ -785,6 +817,7 @@ void FluidicWallApp::OnCheckState() {
         if (!em->paused && (em->webWall.IsActive() || em->renderer.CurrentKind() != WallpaperKind::Image)) { wantExtra = true; break; }
     }
     bool shouldAnimate = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || wantExtra))
+                      || stripMode
                       || taskbar_.NeedsFastAnimation();
     SetFastTimer(shouldAnimate);
 }
@@ -806,7 +839,10 @@ int FluidicWallApp::Run() {
             if (!fastTimer_) continue;
             tickCount_++;
             bool wantTb = taskbar_.NeedsFastAnimation();
-            bool wantWp = !(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || !extraMonitors_.empty());
+            bool keepStrip = renderer_.IsStripOnly() && !settings_.paused && settings_.dockEnabled &&
+                             renderer_.CurrentKind() == WallpaperKind::Shader;
+            bool wantWp = (!(settings_.paused || autoPausedByFs_) && (renderer_.CurrentKind() != WallpaperKind::Image || settings_.activeKind == WallpaperKind::Web || !extraMonitors_.empty()))
+                       || keepStrip;
             if (!wantTb && !wantWp) {
                 SetFastTimer(false);
                 continue;
@@ -820,7 +856,7 @@ int FluidicWallApp::Run() {
                 D2D1_COLOR_F syncA{}, syncB{};
                 float syncBeat = 0.0f, syncMix = 0.0f, syncBass = 0.0f, syncMid = 0.0f, syncHigh = 0.0f;
                 taskbar_.GetSyncedShaderTheme(syncA, syncB, syncBeat, syncMix, &syncBass, &syncMid, &syncHigh);
-                if (settings_.activeKind == WallpaperKind::Web) {
+                if (!keepStrip && settings_.activeKind == WallpaperKind::Web) {
                     POINT cur{};
                     GetCursorPos(&cur);
                     float cx = static_cast<float>(cur.x) / std::max(1, GetSystemMetrics(SM_CXSCREEN));
@@ -830,7 +866,8 @@ int FluidicWallApp::Run() {
                     renderer_.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
                     presented = renderer_.RenderTick();
                 }
-                for (auto& em : extraMonitors_) {
+                if (!keepStrip) {
+                    for (auto& em : extraMonitors_) {
                     if (em->paused) continue;
                     if (em->webWall.IsActive()) {
                         em->webWall.PostTelemetry(syncBeat, syncBass, syncMid, syncHigh, syncA, syncB, 0.5f, 0.5f);
@@ -838,6 +875,7 @@ int FluidicWallApp::Run() {
                         em->renderer.SetSyncedTheme(syncA, syncB, syncBeat, syncMix, syncBass, syncMid, syncHigh);
                         em->renderer.RenderTick();
                     }
+                }
                 }
             }
             if (!presented) {
