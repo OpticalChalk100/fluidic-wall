@@ -1568,10 +1568,9 @@ void TaskbarStyler::SyncWorkAreaAppBar(bool wantReserve) {
 
     MONITORINFO mi = GetDockMonitorInfo(hwnd_);
     float dpiScale = std::max(1.0f, static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f);
-    float icoBase = (settings_.dockIconSize == 0) ? 28.0f : ((settings_.dockIconSize == 2) ? 42.0f : 34.0f);
-    float barThick = icoBase + 18.0f;
-    float edgePad = (settings_.dockShape == 3) ? 0.0f : 8.0f;
-    int reservePx = static_cast<int>(std::lround((barThick + edgePad + 4.0f) * dpiScale));
+    float icoBase = (settings_.dockIconSize == 0) ? 24.0f : ((settings_.dockIconSize == 2) ? 36.0f : 30.0f);
+    float barThick = icoBase + 12.0f;
+    int reservePx = static_cast<int>(std::lround(barThick * dpiScale));
 
     UINT edge = ABE_BOTTOM;
     RECT rc = mi.rcMonitor;
@@ -4004,9 +4003,9 @@ void TaskbarStyler::RebuildDockItems() {
 
 void TaskbarStyler::ComputeLayout(int monW, int monH, int& outX, int& outY, int& outW, int& outH) {
     bool vertical = (settings_.dockPosition == 2 || settings_.dockPosition == 3);
-    float icoBase = (settings_.dockIconSize == 0) ? 28.0f : ((settings_.dockIconSize == 2) ? 42.0f : 34.0f);
-    float barThick = icoBase + 18.0f;
-    float bandDip = std::max(92.0f, barThick + 44.0f);
+    float icoBase = (settings_.dockIconSize == 0) ? 24.0f : ((settings_.dockIconSize == 2) ? 36.0f : 30.0f);
+    float barThick = icoBase + 12.0f;
+    float bandDip = std::max(72.0f, barThick + 32.0f);
     int bandPx = static_cast<int>(bandDip * dpi_);
     if (vertical) {
         outW = bandPx;
@@ -4076,10 +4075,10 @@ void TaskbarStyler::RenderDock(float animSec) {
     float dipW = static_cast<float>(nw) / dpi_;
     float dipH = static_cast<float>(nh) / dpi_;
     bool vertical = (settings_.dockPosition == 2 || settings_.dockPosition == 3);
-    float icoBase = (settings_.dockIconSize == 0) ? 28.0f : ((settings_.dockIconSize == 2) ? 42.0f : 34.0f);
-    float slot = icoBase + 16.0f;
-    float barThick = icoBase + 18.0f;
-    float edgePad = (settings_.dockShape == 3) ? 0.0f : 8.0f;
+    float icoBase = (settings_.dockIconSize == 0) ? 24.0f : ((settings_.dockIconSize == 2) ? 36.0f : 30.0f);
+    float slot = icoBase + 14.0f;
+    float barThick = icoBase + 12.0f;
+    float edgePad = 0.0f;
     float rad = (settings_.dockShape == 3) ? 0.0f
               : ((settings_.dockCorners == 0) ? 3.0f : ((settings_.dockCorners == 1) ? 12.0f : barThick * 0.5f));
     float opMul = (settings_.taskbarOpacity == 0) ? 0.54f : ((settings_.taskbarOpacity == 2) ? 1.15f : 0.88f);
@@ -4584,22 +4583,22 @@ void TaskbarStyler::RenderDock(float animSec) {
                     float thick = isActDot ? 1.8f : 1.6f;
                     float off = startOff + static_cast<float>(d) * step;
                     if (vertical) {
-                        float ix = (settings_.dockPosition == 2) ? (it.hitRect.left + 4.0f) : (it.hitRect.right - 4.0f);
+                        float ix = (settings_.dockPosition == 2) ? (it.hitRect.left + 3.0f) : (it.hitRect.right - 3.0f);
                         drawPillIndicator({ix - thick, icy + off - half, ix + thick, icy + off + half}, isActDot ? activeInd : openInd);
                     } else {
-                        float iy = (settings_.dockPosition == 1) ? (it.hitRect.top + 4.0f) : (it.hitRect.bottom - 4.0f);
+                        float iy = (settings_.dockPosition == 1) ? (it.hitRect.top + 3.0f) : (it.hitRect.bottom - 3.0f);
                         drawPillIndicator({icx + off - half, iy - thick, icx + off + half, iy + thick}, isActDot ? activeInd : openInd);
                     }
                 }
             } else {
-                float indLen = it.active ? 9.0f : 5.5f;
-                float thick = it.active ? 1.8f : 1.6f;
+                float indLen = it.active ? 8.5f : 5.0f;
+                float thick = it.active ? 1.5f : 1.3f;
                 D2D1_COLOR_F col = it.active ? activeInd : openInd;
                 if (vertical) {
-                    float ix = (settings_.dockPosition == 2) ? (it.hitRect.left + 4.0f) : (it.hitRect.right - 4.0f);
+                    float ix = (settings_.dockPosition == 2) ? (it.hitRect.left + 3.0f) : (it.hitRect.right - 3.0f);
                     drawPillIndicator({ix - thick, icy - indLen, ix + thick, icy + indLen}, col);
                 } else {
-                    float iy = (settings_.dockPosition == 1) ? (it.hitRect.top + 4.0f) : (it.hitRect.bottom - 4.0f);
+                    float iy = (settings_.dockPosition == 1) ? (it.hitRect.top + 3.0f) : (it.hitRect.bottom - 3.0f);
                     drawPillIndicator({icx - indLen, iy - thick, icx + indLen, iy + thick}, col);
                 }
             }

@@ -804,19 +804,12 @@ void FluidicWallApp::OnCheckState() {
         RECT wr{};
         GetClientRect(hwnd_, &wr);
         int wh = std::max(1, static_cast<int>(wr.bottom - wr.top));
-        int stripH = 128;
-        HWND dockHwnd = taskbar_.GetHwnd();
+        int stripH = 48;
         MONITORINFO mi{};
         mi.cbSize = sizeof(mi);
         GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY), &mi);
-        if (dockHwnd && IsWindowVisible(dockHwnd)) {
-            RECT dr{};
-            if (GetWindowRect(dockHwnd, &dr)) {
-                stripH = std::max(96, static_cast<int>(mi.rcMonitor.bottom - dr.top) + 16);
-            }
-        } else {
-            stripH = std::max(112, static_cast<int>(mi.rcMonitor.bottom - mi.rcWork.bottom) + 28);
-        }
+        int reserved = static_cast<int>(mi.rcMonitor.bottom - mi.rcWork.bottom);
+        stripH = (reserved > 16) ? (reserved + 4) : 52;
         stripTopPx = std::clamp(wh - stripH, 0, std::max(0, wh - 1));
     }
     bool prevStrip = renderer_.IsStripOnly();
