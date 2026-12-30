@@ -1569,7 +1569,7 @@ void TaskbarStyler::SyncWorkAreaAppBar(bool wantReserve) {
     MONITORINFO mi = GetDockMonitorInfo(hwnd_);
     float dpiScale = std::max(1.0f, static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f);
     float icoBase = (settings_.dockIconSize == 0) ? 24.0f : ((settings_.dockIconSize == 2) ? 36.0f : 30.0f);
-    float barThick = icoBase + 12.0f;
+    float barThick = icoBase + 11.0f;
     int reservePx = static_cast<int>(std::lround(barThick * dpiScale));
 
     UINT edge = ABE_BOTTOM;
@@ -4004,7 +4004,7 @@ void TaskbarStyler::RebuildDockItems() {
 void TaskbarStyler::ComputeLayout(int monW, int monH, int& outX, int& outY, int& outW, int& outH) {
     bool vertical = (settings_.dockPosition == 2 || settings_.dockPosition == 3);
     float icoBase = (settings_.dockIconSize == 0) ? 24.0f : ((settings_.dockIconSize == 2) ? 36.0f : 30.0f);
-    float barThick = icoBase + 12.0f;
+    float barThick = icoBase + 11.0f;
     float bandDip = std::max(72.0f, barThick + 32.0f);
     int bandPx = static_cast<int>(bandDip * dpi_);
     if (vertical) {
@@ -4077,7 +4077,7 @@ void TaskbarStyler::RenderDock(float animSec) {
     bool vertical = (settings_.dockPosition == 2 || settings_.dockPosition == 3);
     float icoBase = (settings_.dockIconSize == 0) ? 24.0f : ((settings_.dockIconSize == 2) ? 36.0f : 30.0f);
     float slot = icoBase + 14.0f;
-    float barThick = icoBase + 12.0f;
+    float barThick = icoBase + 11.0f;
     float edgePad = 0.0f;
     float rad = (settings_.dockShape == 3) ? 0.0f
               : ((settings_.dockCorners == 0) ? 3.0f : ((settings_.dockCorners == 1) ? 12.0f : barThick * 0.5f));
